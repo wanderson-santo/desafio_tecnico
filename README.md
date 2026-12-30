@@ -1,0 +1,457 @@
+# Café Aurora — Loja de Cafés Especiais com Pagamento Pix
+
+Aplicação web full stack desenvolvida para o desafio técnico de Estágio Full Stack. O **Café Aurora** é uma loja fictícia de cafés especiais com catálogo, carrinho, checkout validado, pagamento via **Pix** e acompanhamento de transações em tempo real.
+
+**Objetivo:** entregar um fluxo completo ponta a ponta — catálogo → pedido → cobrança Pix → confirmação via webhook (ou simulação sandbox) → histórico de transações — com arquitetura em camadas bem separada, validação estrita, documentação OpenAPI, testes automatizados, logs estruturados, Docker Compose e nenhuma credencial secreta exposta no front-end.
+
+---
+
+## Sumário
+
+- [Funcionalidades](#funcionalidades)
+- [Stack tecnológica](#stack-tecnológica)
+- [Arquitetura](#arquitetura)
+- [Como rodar o projeto](#como-rodar-o-projeto)
+- [Variáveis de ambiente](#variáveis-de-ambiente)
+- [Gateway de pagamento e fluxo Pix](#gateway-de-pagamento-e-fluxo-pix)
+- [API REST e Swagger](#api-rest-e-swagger)
+- [Testes automatizados](#testes-automatizados)
+- [Logs estruturados e tratamento de erros](#logs-estruturados-e-tratamento-de-erros)
+- [Decisões de projeto](#decisões-de-projeto)
+- [Transparência sobre uso de IA](#transparência-sobre-uso-de-ia)
+- [Histórico de commits](#histórico-de-commits)
+
+---
+
+## Funcionalidades
+
+**Loja e experiência do usuário**
+- Catálogo responsivo de cafés com busca por nome/origem/notas, filtro por torra e estados de loading, vazio e erro.
+- Carrinho lateral persistido em `localStorage`, com controle de quantidade limitado ao estoque.
+- Checkout com validação no cliente (React Hook Form + Zod) e no servidor (Bean Validation).
+- Tela de pagamento Pix com **QR Code**, código **copia-e-cola**, botão de copiar, polling automático do status e retry manual.
+- Tratamento visual para estados `PENDING`, `PAID`, `FAILED` e `CANCELED`, incluindo nova tentativa de pagamento após falha/cancelamento.
+- Histórico de transações com filtro por status (`PENDING`, `PAID`, `FAILED`, `CANCELED`), paginação e atualização automática de transações pendentes.
+- Acessibilidade: navegação por teclado, foco visível, labels, `aria-invalid`, `aria-live`, `role="alert"` e link "Pular para o conteúdo".
+
+**Back-end**
+- API REST em camadas: Controller → Service → Repository (Spring Data JPA) → PostgreSQL com migrações Flyway e seed de 6 cafés.
+- Validação estrita de entrada com Bean Validation e erros no padrão **RFC 7807 (`application/problem+json`)**.
+- Tratamento global de erros com status semânticos: `200`, `201`, `400`, `404`, `422`, `500`.
+- Persistência de `products`, `orders`, `order_items`, `payment_transactions` e `webhook_events`.
+- Camada isolada de pagamento (`PaymentGatewayService`) com provedor **simulado** e adaptador **Pagsmile Sandbox**.
+- Webhook com validação de assinatura **HMAC-SHA256** e **idempotência** por `eventId` (checagem + constraint única no banco).
+- Documentação Swagger/OpenAPI com schemas, exemplos, parâmetros e códigos de resposta.
+- Logs estruturados em JSON com `requestId` por requisição (MDC) e resumo de acesso HTTP.
+- Actuator health check para orquestração no Docker Compose.
+
+---
+
+## Stack tecnológica
+
+| Camada | Tecnologias |
+| --- | --- |
+| Back-end | Java 21, Spring Boot 3.5.16, Spring Web, Spring Data JPA, Hibernate 6, Flyway, PostgreSQL 16, Bean Validation, Springdoc OpenAPI (Swagger UI), Logback + Logstash Encoder |
+| Front-end | React 19, TypeScript, Vite 8, Tailwind CSS 3, React Router 7, TanStack Query 5, React Hook Form, Zod, `qrcode.react`, Lucide Icons |
+| Testes | JUnit 5, Mockito, Spring Boot Test + MockMvc + H2 (backend); Vitest, Testing Library, jsdom (frontend) |
+| Infra | Docker multi-stage, Docker Compose (PostgreSQL + API + Nginx servindo o SPA e fazendo proxy de `/api`) |
+
+---
+
+## Arquitetura
+
+Monorepo com responsabilidades separadas:
+
+```text
+desafio_tecnico/
+├── docker-compose.yml          # PostgreSQL + backend + frontend
+├── .env.example                # variáveis do Compose (copiar para .env)
+├── backend/
+│   ├── Dockerfile              # build Maven + runtime JRE Alpine
+│   ├── .env.example
+│   ├── pom.xml
+│   └── src/
+│       ├── main/java/com/cafeaurora/
+│       │   ├── config/         # OpenAPI, CORS, filtro de requestId
+│       │   ├── controller/     # REST: produtos, pedidos, pagamentos/webhook
+│       │   ├── domain/         # entidades JPA + enums de status
+│       │   ├── dto/            # records de request/response + validação
+│       │   ├── exception/      # exceções + GlobalExceptionHandler (ProblemDetail)
+│       │   ├── payment/        # PaymentGatewayService, provider simulado, Pagsmile, HMAC, properties
+│       │   ├── repository/     # Spring Data JPA
+│       │   └── service/        # regras de negócio: pedido, pagamento, webhook
+│       ├── main/resources/
+│       │   ├── application.yml
+│       │   ├── logback-spring.xml
+│       │   └── db/migration/   # V1__init_schema.sql, V2__seed_products.sql
+│       └── test/               # testes unitários + integração MockMvc
+└── frontend/
+    ├── Dockerfile              # build Node + runtime Nginx
+    ├── nginx.conf              # SPA fallback + proxy /api -> backend:8080
+    ├── .env.example
+    ├── src/
+    │   ├── components/         # Layout, CartDrawer, ProductCard, StatusBadge, States
+    │   ├── context/            # CartContext (carrinho + localStorage)
+    │   ├── hooks/              # useDebouncedValue
+    │   ├── lib/                # api, formatação, schemas Zod, payload de checkout
+    │   └── pages/              # Catalog, Checkout, Payment, Transactions, NotFound
+    └── vite.config.ts          # proxy /api em dev + configuração Vitest
+```
+
+### Fluxo de uma compra
+
+```text
+Navegador (React)
+   │  1. GET /api/products
+   │  2. POST /api/orders            (dados do cliente + itens)
+   │  3. POST /api/orders/{id}/payments
+   ▼
+API Spring Boot ──► PostgreSQL
+   │  cria pedido PENDING e transação PENDING
+   │  4. PaymentGatewayService.createCharge(...)
+   ▼
+Gateway (simulated local | Pagsmile Sandbox)
+   │  retorna externalId + qrCode Pix (+ checkoutUrl)
+   ▼
+API devolve QR Code/copia-e-cola ao navegador
+   │
+   │  5. Navegador faz polling em GET /api/payments/{id} a cada 2,5s
+   │
+   │  6. Gateway envia POST /api/payments/webhook (ou botão sandbox chama
+   │     POST /api/payments/{id}/simulate, que gera o mesmo evento internamente)
+   ▼
+WebhookService valida assinatura HMAC, aplica transição idempotente e
+atualiza payment_transactions + orders; o polling reflete o novo status.
+```
+
+### Modelo de dados
+
+- **products** — catálogo (`name`, `slug`, `origin`, `roast`, `notes`, `price`, `image_url`, `stock`, `active`).
+- **orders** — pedido (`customer_name`, `customer_email`, `shipping_address`, `status`, `total_amount`).
+- **order_items** — itens com snapshot de `product_name` e `unit_price`, quantidade e subtotal.
+- **payment_transactions** — tentativa de pagamento (`order_id`, `amount`, `status`, `method`, `gateway_provider`, `external_id`, `qr_code`, `checkout_url`, `metadata` JSONB, `paid_at`).
+- **webhook_events** — eventos processados (`event_id` único, `transaction_id`, `external_id`, `status`, `payload` JSONB, `processed_at`) para garantir idempotência.
+
+Transições de status:
+- Transação: `PENDING → PAID | FAILED | CANCELED` (estado final não é sobrescrito por eventos posteriores).
+- Pedido acompanha a transação: `PENDING`, `PAID`, `FAILED`, `CANCELED`.
+- Após `FAILED`/`CANCELED`, o cliente pode gerar uma **nova** transação para o mesmo pedido; a transação `PENDING` existente é reaproveitada (mesmo QR Code); pedido `PAID` não aceita novo pagamento (`422 ORDER_ALREADY_PAID`).
+
+---
+
+## Como rodar o projeto
+
+### Opção 1 — Docker Compose (recomendado)
+
+Pré-requisitos: Docker 20+ com Docker Compose v2.
+
+```bash
+# na raiz do projeto
+cp .env.example .env
+docker compose up --build
+```
+
+Serviços sobem com healthchecks e ordem de dependência (`db` saudável → `backend` saudável → `frontend`):
+
+| Serviço | URL |
+| --- | --- |
+| Front-end (Nginx) | http://localhost:3000 |
+| API REST | http://localhost:8080/api |
+| Swagger UI | http://localhost:8080/api/docs |
+| OpenAPI JSON | http://localhost:8080/api/docs-json |
+| Health check | http://localhost:8080/actuator/health |
+| PostgreSQL | `localhost:5432` (`cafeaurora` / `cafeaurora` / senha do `.env`) |
+
+O Nginx do front-end faz proxy de `/api` para `http://backend:8080`, então o navegador conversa apenas com `http://localhost:3000`.
+
+Para derrubar e limpar volumes:
+
+```bash
+docker compose down -v
+```
+
+> O `docker-compose.yml` foi validado com `docker compose config`. O build das imagens não pôde ser executado no ambiente de desenvolvimento usado neste desafio porque o daemon Docker não estava ativo; back-end e front-end foram validados separadamente (testes, build de produção e execução real contra PostgreSQL 17 local — ver [Transparência sobre uso de IA](#transparência-sobre-uso-de-ia)).
+
+### Opção 2 — Rodando localmente (sem Docker)
+
+Pré-requisitos: Java 21, Node.js 20+ (recomendado 22), PostgreSQL 16+.
+
+**1. Banco de dados**
+
+Suba um PostgreSQL e crie o banco/usuário (ou use apenas o banco do Compose: `docker compose up -d db`):
+
+```sql
+CREATE USER cafeaurora WITH PASSWORD 'cafeaurora_dev_password';
+CREATE DATABASE cafeaurora OWNER cafeaurora;
+```
+
+As migrações Flyway e o seed do catálogo rodam automaticamente ao iniciar a API.
+
+**2. Back-end** (`http://localhost:8080`)
+
+```bash
+cd backend
+cp .env.example .env
+# Os defaults de application.yml já funcionam com o PostgreSQL local acima.
+# Para sobrescrever, exporte as variáveis do .env (o Spring lê variáveis de ambiente):
+set -a && source .env && set +a
+
+./mvnw spring-boot:run
+# ou: ./mvnw -DskipTests package && java -jar target/cafe-aurora-api-1.0.0.jar
+```
+
+**3. Front-end** (`http://localhost:5173`)
+
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev
+```
+
+Em desenvolvimento o Vite faz proxy de `/api` para `http://localhost:8080` (configurável por `VITE_PROXY_TARGET` em `vite.config.ts`). O build de produção é gerado com `npm run build` e servido com `npm run preview`.
+
+---
+
+## Variáveis de ambiente
+
+Nenhuma credencial real está versionada. Os arquivos `.env` estão no `.gitignore`; apenas os `.env.example` são commitados.
+
+### Raiz — `.env.example` (Docker Compose)
+
+| Variável | Default | Descrição |
+| --- | --- | --- |
+| `POSTGRES_DB` | `cafeaurora` | Nome do banco criado no container |
+| `POSTGRES_USER` | `cafeaurora` | Usuário do PostgreSQL |
+| `POSTGRES_PASSWORD` | `cafeaurora_dev_password` | Senha do PostgreSQL (troque em produção) |
+| `POSTGRES_PORT` | `5432` | Porta publicada do banco no host |
+| `BACKEND_PORT` | `8080` | Porta publicada da API |
+| `FRONTEND_PORT` | `3000` | Porta publicada do front-end (Nginx) |
+| `APP_CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Origens permitidas para chamadas diretas à API |
+| `PAYMENT_GATEWAY_MODE` | `simulated` | `simulated` (sem credenciais) ou `pagsmile` |
+| `PAYMENT_WEBHOOK_SECRET` | `dev-webhook-secret-change-me` | Segredo HMAC-SHA256 para validar `X-Signature` dos webhooks |
+| `PAGSMILE_BASE_URL` | `https://sandbox-api.pagsmile.com` | Base URL da API Pagsmile |
+| `PAGSMILE_APP_ID` | *(vazio)* | App ID da Pagsmile (obrigatório no modo `pagsmile`) |
+| `PAGSMILE_API_KEY` | *(vazio)* | API Key da Pagsmile (obrigatória no modo `pagsmile`) |
+| `PAGSMILE_SECRET_KEY` | *(vazio)* | Secret Key da Pagsmile (obrigatória no modo `pagsmile`) |
+| `PAGSMILE_CREATE_PAYMENT_PATH` | `/api/v1/payments` | Path de criação de cobrança (ajustável conforme contrato da conta) |
+| `VITE_API_URL` | `/api` | Build arg do front-end (URL base da API no navegador) |
+
+### Back-end — `backend/.env.example`
+
+Contém as mesmas variáveis de aplicação com os nomes lidos pelo Spring:
+
+`SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `APP_CORS_ALLOWED_ORIGINS`, `PAYMENT_GATEWAY_MODE`, `PAYMENT_WEBHOOK_SECRET`, `PAGSMILE_BASE_URL`, `PAGSMILE_APP_ID`, `PAGSMILE_API_KEY`, `PAGSMILE_SECRET_KEY`, `PAGSMILE_CREATE_PAYMENT_PATH`.
+
+Os valores têm defaults seguros para desenvolvimento em `application.yml` via placeholders `${VAR:default}`. Ao subir com `PAYMENT_GATEWAY_MODE=pagsmile`, a aplicação **falha no startup** com mensagem clara se alguma credencial obrigatória estiver vazia.
+
+### Front-end — `frontend/.env.example`
+
+| Variável | Default | Descrição |
+| --- | --- | --- |
+| `VITE_API_URL` | `/api` | Prefixo das chamadas HTTP do cliente (`src/lib/api.ts`). Em dev/produção o proxy encaminha `/api` ao back-end |
+| `VITE_PROXY_TARGET` | `http://localhost:8080` | Apenas desenvolvimento: alvo do proxy do Vite |
+
+> **Regra de segurança:** `PAGSMILE_SECRET_KEY`, `PAGSMILE_API_KEY` e `PAYMENT_WEBHOOK_SECRET` existem somente no back-end/Compose. O bundle do front-end contém apenas `VITE_*` (públicas). Todo o fluxo de pagamento passa pela nossa API.
+
+---
+
+## Gateway de pagamento e fluxo Pix
+
+### Escolha: Pagsmile (Sandbox) + modo simulado
+
+Foi escolhida a **Pagsmile** por ser uma gateway brasileira com documentação pública de Pix/sandbox. A integração foi isolada atrás da interface `PaymentGatewayService`:
+
+- `SimulatedPaymentGatewayService` (`provider = simulated`) — **modo padrão**. Gera `externalId` (`sim_...`), um payload Pix fictício no formato EMV e metadados de sandbox. Não exige credenciais e permite demonstrar todo o fluxo, inclusive webhook assinado.
+- `PagsmilePaymentGatewayService` (`provider = pagsmile`, ativado por `PAYMENT_GATEWAY_MODE=pagsmile`) — adaptador HTTP com `RestClient` usando `PAGSMILE_BASE_URL`, `PAGSMILE_APP_ID`, `PAGSMILE_API_KEY`, `PAGSMILE_SECRET_KEY` e `PAGSMILE_CREATE_PAYMENT_PATH`. Envia a cobrança Pix e normaliza `id`/`transaction_id`, `qr_code`/`pix_code` e `checkout_url`/`payment_url`. O webhook normaliza status (`PAID`/`APPROVED`/`COMPLETED`/… → `PAID`, `FAILED`/`DECLINED`/… → `FAILED`, `CANCELED`/`CANCELLED`/`EXPIRED` → `CANCELED`).
+- `PaymentGatewayRouter` seleciona o provedor ativo e informa se o modo sandbox está habilitado (usado para exibir os controles de simulação e o campo `sandbox` na resposta).
+
+> **Observação de transparência:** o adaptador Pagsmile está estruturado e compilando, com contrato de request/response e verificação HMAC configuráveis, mas **não foi testado contra a Pagsmile real** porque não havia credenciais sandbox disponíveis. Ao usar credenciais reais, confira os nomes exatos dos campos e o esquema de autenticação na documentação oficial da sua conta e ajuste o mapeamento em `PagsmilePaymentGatewayService` se necessário. O modo `simulated` cobre 100% do fluxo funcional e é o padrão do projeto.
+
+### Como o front-end inicia o pagamento
+
+1. `POST /api/orders` — cria o pedido no back-end (preços e total calculados no servidor a partir do banco; nunca confia no preço enviado pelo cliente).
+2. `POST /api/orders/{orderId}/payments` — cria/retoma a transação `PENDING` e solicita a cobrança à gateway ativa. Retorna `{ id, status, amount, qrCode, checkoutUrl, externalId, sandbox, ... }`.
+3. O front-end renderiza o QR Code (`qrcode.react`) e o código copia-e-cola.
+4. `GET /api/payments/{id}` — polling a cada 2,5 s enquanto `PENDING`.
+5. Atualização de status:
+   - **Produção/gateway:** `POST /api/payments/webhook` com header `X-Signature` (`HMAC-SHA256` hexadecimal do corpo bruto; também aceita prefixo `sha256=`). Assinatura inválida → `400 INVALID_WEBHOOK`.
+   - **Sandbox (`simulated`):** `POST /api/payments/{id}/simulate` com `{"outcome":"PAID" | "FAILED" | "CANCELED"}`. Internamente gera um `GatewayWebhookEvent` e passa pelo mesmo `WebhookService.processEvent`, exercitando a mesma regra de idempotência. Em modo `pagsmile`, esse endpoint retorna `422 SIMULATION_NOT_AVAILABLE`.
+6. **Idempotência:** `webhook_events.event_id` tem constraint única; se o mesmo `eventId` chegar novamente, a API responde `200` com `duplicate: true` sem aplicar nova transição. Eventos fora de ordem ou para transação já finalizada são registrados sem sobrescrever o status final.
+7. O histórico `GET /api/payments?status=...` reflete imediatamente a mudança.
+
+### Exemplo de webhook assinado
+
+```bash
+PAYLOAD='{"eventId":"evt_123","externalId":"sim_abc","status":"PAID"}'
+SIG=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -hmac "dev-webhook-secret-change-me" -hex | awk '{print $NF}')
+
+curl -X POST http://localhost:8080/api/payments/webhook \
+  -H 'Content-Type: application/json' \
+  -H "X-Signature: $SIG" \
+  -d "$PAYLOAD"
+```
+
+---
+
+## API REST e Swagger
+
+**Swagger UI local:** http://localhost:8080/api/docs (redireciona para `/api/swagger-ui/index.html`)  
+**OpenAPI JSON:** http://localhost:8080/api/docs-json
+
+A documentação descreve todos os endpoints, parâmetros, schemas com exemplos, respostas de sucesso e erros (`ProblemDetail`).
+
+| Método | Endpoint | Descrição | Sucessos |
+| --- | --- | --- | --- |
+| `GET` | `/api/products?search=&roast=` | Lista cafés ativos com busca e filtro por torra | `200` |
+| `GET` | `/api/products/{id}` | Detalha um café | `200` · `404` |
+| `POST` | `/api/orders` | Cria pedido com validação e cálculo de total no servidor | `201` · `400` · `422` |
+| `GET` | `/api/orders/{id}` | Consulta pedido e itens | `200` · `404` |
+| `POST` | `/api/orders/{orderId}/payments` | Inicia (ou reaproveita) pagamento Pix do pedido | `201` · `404` · `422` · `500` |
+| `GET` | `/api/payments/{id}` | Consulta transação (polling do front-end) | `200` · `404` |
+| `GET` | `/api/payments?status=&page=&size=` | Histórico paginado com filtro por status | `200` · `400` |
+| `POST` | `/api/payments/webhook` | Recebe webhook da gateway (HMAC + idempotência) | `200` · `400` · `404` |
+| `POST` | `/api/payments/{id}/simulate` | Simula retorno de pagamento no modo sandbox | `200` · `404` · `422` |
+
+### Teste rápido via curl (modo simulado)
+
+```bash
+# 1. Catálogo
+curl -s http://localhost:8080/api/products
+
+# 2. Criar pedido (use um productId retornado acima)
+curl -s -X POST http://localhost:8080/api/orders \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "customerName":"Maria Silva",
+    "customerEmail":"maria@email.com",
+    "shippingAddress":"Rua das Flores, 123 - São Paulo/SP",
+    "items":[{"productId":1,"quantity":2}]
+  }'
+
+# 3. Iniciar pagamento (substitua {orderId})
+curl -s -X POST http://localhost:8080/api/orders/{orderId}/payments
+
+# 4. Simular webhook de pagamento aprovado (substitua {paymentId})
+curl -s -X POST http://localhost:8080/api/payments/{paymentId}/simulate \
+  -H 'Content-Type: application/json' -d '{"outcome":"PAID"}'
+
+# 5. Histórico filtrado
+curl -s 'http://localhost:8080/api/payments?status=PAID'
+```
+
+Ou faça tudo pela interface do Swagger UI em **Try it out**.
+
+---
+
+## Testes automatizados
+
+### Back-end — 29 testes
+
+```bash
+cd backend
+./mvnw test
+```
+
+- **Unitários (Mockito):**
+  - `OrderServiceTest` — cálculo de total a partir do preço do banco, agrupamento de itens duplicados, produto inexistente, estoque insuficiente.
+  - `PaymentServiceTest` — criação de transação `PENDING` com dados da gateway, reaproveitamento de `PENDING`, bloqueio de pedido já pago, retry após falha, regras de simulação.
+  - `WebhookServiceTest` — transições para `PAID`/`FAILED`/`CANCELED`, idempotência por `eventId`, não sobrescrita de status final, `externalId` desconhecido.
+  - `SimulatedPaymentGatewayServiceTest` — geração de cobrança, validação de assinatura HMAC (com e sem prefixo `sha256=`), assinatura inválida, status desconhecido.
+- **Integração (`@SpringBootTest` + MockMvc + H2 em modo PostgreSQL):**
+  - `OrderPaymentFlowTest` — catálogo e filtros, validação/erros (`400`, `404`, `422`), criação de pedido, fluxo completo pedido → Pix → simulação `PAID` → pedido `PAID` → bloqueio de novo pagamento, webhook assinado + duplicado idempotente, histórico filtrado/paginado, falha + retry + cancelamento.
+
+### Front-end — 18 testes
+
+```bash
+cd frontend
+npm test
+```
+
+- `CheckoutPage.test.tsx` — validação do formulário sem chamar a API, fluxo de sucesso criando pedido + iniciando Pix + navegação, exibição de erro da API mantendo o carrinho.
+- `api.test.ts` — montagem de query params, mapeamento de `ProblemDetail` para `ApiError` com `fieldErrors`, erro de rede, payload de simulação.
+- `checkout.test.ts` — schema Zod e construção do payload do pedido.
+- `format.test.ts`, `StatusBadge.test.tsx` — formatação BRL/data e labels/estados visuais.
+
+### Build de verificação
+
+```bash
+cd backend && ./mvnw -DskipTests package
+cd frontend && npm run build
+```
+
+---
+
+## Logs estruturados e tratamento de erros
+
+- **Logs JSON** em produção/dev via `logback-spring.xml` (`LoggingEventCompositeJsonEncoder`): campos `@timestamp`, `level`, `logger_name`, `thread_name`, `message`, `stack_trace` e `service`, além do `requestId` (MDC).
+- **`RequestIdFilter`** aceita ou gera `X-Request-Id`, devolve o header na resposta e registra `HTTP MÉTODO /rota -> status (ms)`. Em perfil `test` os logs usam formato legível.
+- **Erros padronizados (RFC 7807):**
+
+| Status | Código | Quando |
+| --- | --- | --- |
+| `400` | `BAD_REQUEST` | JSON malformado, tipo inválido em path/query, parâmetro obrigatório ausente |
+| `400` | `INVALID_WEBHOOK` | Assinatura HMAC inválida ou payload de webhook malformado |
+| `404` | `RESOURCE_NOT_FOUND` | Produto, pedido, transação ou `externalId` inexistente |
+| `422` | `VALIDATION_ERROR` | Bean Validation (com mapa `errors` por campo) |
+| `422` | `INSUFFICIENT_STOCK` | Estoque insuficiente no pedido |
+| `422` | `ORDER_ALREADY_PAID` | Tentativa de pagar pedido já pago |
+| `422` | `PAYMENT_NOT_PENDING` / `INVALID_SIMULATION_OUTCOME` / `SIMULATION_NOT_AVAILABLE` | Regras de transição/simulação |
+| `500` | `PAYMENT_GATEWAY_ERROR` | Falha de comunicação com o gateway |
+| `500` | `INTERNAL_SERVER_ERROR` | Erro inesperado (stack trace apenas no log do servidor) |
+
+---
+
+## Decisões de projeto
+
+- **Preço e total no servidor:** o payload do pedido envia apenas `productId` e `quantity`; preços vêm do banco, evitando manipulação no cliente.
+- **Snapshot do item:** `order_items` guarda nome e preço unitário no momento da compra para preservar histórico.
+- **Idempotência simples e robusta:** checagem por `eventId` + `UNIQUE` no banco; transições só ocorrem a partir de `PENDING`.
+- **Simulação isolada:** o botão de sandbox existe apenas quando `sandbox=true` e chama um endpoint que passa pelo mesmo `WebhookService`, mantendo o fluxo real de estados.
+- **Reaproveitamento de PENDING:** evita múltiplos QR Codes acidentais para o mesmo pedido em duplo clique/refresh.
+- **Monorepo pragmático:** sem complexidade de workspaces no front-end; pastas `backend/` e `frontend/` independentes com Dockerfiles próprios.
+- **H2 nos testes de integração:** testes rápidos e sem dependência de Docker; a compatibilidade real com PostgreSQL 17 + Flyway + `ddl-auto=validate` foi verificada manualmente (ver abaixo).
+
+---
+
+## Transparência sobre uso de IA
+
+Conforme requisito do edital, esta seção detalha o uso de IA no desenvolvimento:
+
+- **Ferramentas utilizadas:** agente de código OpenCode com modelo de linguagem (DeepSeek V4.1 Flash) durante toda a estruturação do repositório, geração de boilerplate, implementação inicial, criação de testes e redação desta documentação. O escopo, a stack (Java + Spring Boot no back-end, React no front-end) e a escolha do domínio foram definidos em conjunto com o autor do repositório antes do início do código.
+- **O que foi gerado com apoio de IA:** estrutura do monorepo, entidades/migrações Flyway, controllers/services/repositories, camada de gateway simulada e adaptador Pagsmile, configuração de OpenAPI e logs, componentes React/Tailwind, testes automatizados e README.
+- **Como o código foi revisado e validado manualmente:**
+  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 18 commits incrementais.
+  - **Back-end:** `./mvnw test` executado com sucesso — **29 testes** (unitários + integração). Adicionalmente, a API foi empacotada e executada de verdade contra um **PostgreSQL 17** local com Flyway aplicando as migrações e Hibernate com `ddl-auto=validate`; o fluxo completo foi exercitado via HTTP (catálogo com filtros, criação de pedido, cobrança Pix simulada, simulação `PAID`, histórico, webhook assinado com HMAC e reenvio idempotente, respostas `404`/`422`, OpenAPI JSON e Swagger UI).
+  - **Bug encontrado e corrigido nessa validação real:** a query de busca de produtos usava parâmetro opcional nulo que o PostgreSQL tipava como `bytea` (`lower(bytea)` não existe). A query foi ajustada com `cast(... as string)` no JPQL (commit `fix(backend)`).
+  - **Front-end:** `npm test` (**18 testes**), `npm run build` (TypeScript + Vite) e `npm run lint` (oxlint, apenas um aviso não bloqueante de Fast Refresh) executados com sucesso.
+  - **Docker:** `docker compose config` validou a sintaxe e a interpolação do arquivo; a construção das imagens e a subida completa dos três containers **não foram executadas neste ambiente** porque o daemon Docker não estava disponível/ativo. Os Dockerfiles seguem build multi-stage padrão e os healthchecks usam `wget`/Actuator.
+  - **Pagsmile:** o adaptador real não foi testado contra a gateway por ausência de credenciais sandbox; o modo `simulated` foi usado para validar todo o fluxo de pagamento. O código do adaptador deve ser conferido com a documentação oficial da Pagsmile ao plugar credenciais reais.
+- **Responsabilidade:** o uso de IA foi tratado como apoio de produtividade; o autor do repositório é responsável por revisar, ajustar e validar o código antes de submeter o desafio.
+
+---
+
+## Histórico de commits
+
+O histórico foi construído de forma incremental e atômica, com Conventional Commits:
+
+1. `chore: initialize monorepo with gitignore and env examples`
+2. `chore(backend): scaffold Spring Boot project with Maven wrapper and base config`
+3. `feat(backend): add domain entities, Flyway migrations and repositories`
+4. `feat(backend): implement products catalog API`
+5. `feat(backend): implement order creation and lookup with validation and error handling`
+6. `feat(backend): add payment gateway abstraction with simulated and Pagsmile providers`
+7. `feat(backend): implement payment processing, webhook idempotency and polling endpoints`
+8. `docs(backend): configure OpenAPI/Swagger documentation with examples`
+9. `feat(backend): add structured JSON logging, request correlation and CORS config`
+10. `test(backend): cover order creation, payment flow, webhook idempotency and gateway`
+11. `chore(frontend): scaffold React Vite TypeScript Tailwind app`
+12. `feat(frontend): build product catalog, cart drawer and responsive layout`
+13. `feat(frontend): implement validated checkout flow with order creation and Pix initiation`
+14. `feat(frontend): add Pix payment screen with QR code, polling and sandbox simulation`
+15. `test(frontend): add tests for checkout flow, API client and UI helpers`
+16. `chore(docker): add multi-stage Dockerfiles and docker-compose for full stack`
+17. `fix(backend): cast optional product search filters for PostgreSQL compatibility`
+18. `docs: write complete README with architecture, setup, gateway flow and AI transparency`
+
+> A página de histórico de transações (`/transacoes`) foi entregue junto do commit da tela de pagamento por compartilhar o mesmo fluxo de polling/status.
