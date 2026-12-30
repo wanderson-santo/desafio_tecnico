@@ -1,5 +1,6 @@
 package com.cafeaurora.exception;
 
+import com.cafeaurora.payment.GatewayException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -92,6 +93,19 @@ public class GlobalExceptionHandler {
                 request
         );
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem);
+    }
+
+    @ExceptionHandler(GatewayException.class)
+    public ResponseEntity<ProblemDetail> handleGateway(GatewayException ex, HttpServletRequest request) {
+        log.error("Falha na comunicação com o gateway de pagamento: {}", ex.getMessage(), ex);
+        ProblemDetail problem = buildProblem(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "Erro no gateway de pagamento",
+                "Não foi possível processar a solicitação no gateway de pagamento. Tente novamente.",
+                "PAYMENT_GATEWAY_ERROR",
+                request
+        );
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
     }
 
     @ExceptionHandler(Exception.class)
