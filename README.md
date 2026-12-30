@@ -231,7 +231,7 @@ Nenhuma credencial real está versionada. Os arquivos `.env` estão no `.gitigno
 | `POSTGRES_PORT` | `5432` | Porta publicada do banco no host |
 | `BACKEND_PORT` | `8080` | Porta publicada da API |
 | `FRONTEND_PORT` | `3000` | Porta publicada do front-end (Nginx) |
-| `APP_CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Origens permitidas para chamadas diretas à API |
+| `APP_CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173` | Origens permitidas para chamadas diretas à API |
 | `PAYMENT_GATEWAY_MODE` | `simulated` | `simulated` (sem credenciais) ou `juntossefaz` (staging real) |
 | `PAYMENT_WEBHOOK_SECRET` | `dev-webhook-secret-change-me` | Segredo HMAC-SHA256 para validar `X-Signature` dos webhooks |
 | `JUNTOSSEFAZ_BASE_URL` | `https://www.juntosefaz.com.br/gateway/api/v1` | Base URL da API de staging do Juntos Se Faz |
@@ -434,7 +434,7 @@ Conforme requisito do edital, esta seção detalha o uso de IA no desenvolviment
 - **Ferramentas utilizadas:** agente de código OpenCode com modelo de linguagem (DeepSeek V4.1 Flash) durante toda a estruturação do repositório, geração de boilerplate, implementação inicial, criação de testes e redação desta documentação. O escopo, a stack (Java + Spring Boot no back-end, React no front-end) e a escolha do domínio foram definidos em conjunto com o autor do repositório antes do início do código.
 - **O que foi gerado com apoio de IA:** estrutura do monorepo, entidades/migrações Flyway, controllers/services/repositories, camada de gateway simulada e adaptador Juntos Se Faz (substituindo o esqueleto inicial de Pagsmile), configuração de OpenAPI e logs, componentes React/Tailwind, testes automatizados e README.
 - **Como o código foi revisado e validado manualmente:**
-  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 22 commits incrementais.
+  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 23 commits incrementais.
   - **Back-end:** `./mvnw test` executado com sucesso — **42 testes** (unitários + integração), incluindo o adaptador Juntos Se Faz e o fluxo completo em modo `juntossefaz` com servidor HTTP local. Adicionalmente, a API foi empacotada e executada de verdade contra um **PostgreSQL 17** local com Flyway aplicando as migrações e Hibernate com `ddl-auto=validate`; o fluxo completo foi exercitado via HTTP (catálogo com filtros, criação de pedido, cobrança Pix, simulação `PAID`, histórico, webhook assinado com HMAC e reenvio idempotente, respostas `404`/`422`, OpenAPI JSON e Swagger UI). A migração de gateway não alterou schema nem migrações.
   - **Bug encontrado e corrigido nessa validação real:** a query de busca de produtos usava parâmetro opcional nulo que o PostgreSQL tipava como `bytea` (`lower(bytea)` não existe). A query foi ajustada com `cast(... as string)` no JPQL (commit `fix(backend)`).
   - **Front-end:** `npm test` (**18 testes**), `npm run build` (TypeScript + Vite) e `npm run lint` (oxlint, apenas um aviso não bloqueante de Fast Refresh) executados com sucesso.
@@ -470,5 +470,6 @@ O histórico foi construído de forma incremental e atômica, com Conventional C
 20. `test(backend): cover Juntos Se Faz charge, webhook and staging simulation flow`
 21. `chore: update environment examples and compose for Juntos Se Faz`
 22. `docs: update README for Juntos Se Faz gateway migration`
+23. `fix(backend): allow 127.0.0.1 origins in CORS configuration`
 
 > A página de histórico de transações (`/transacoes`) foi entregue junto do commit da tela de pagamento por compartilhar o mesmo fluxo de polling/status.

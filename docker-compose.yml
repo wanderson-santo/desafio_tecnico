@@ -32,7 +32,7 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-cafeaurora}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-cafeaurora_dev_password}
       SERVER_PORT: 8080
-      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173}
       PAYMENT_GATEWAY_MODE: ${PAYMENT_GATEWAY_MODE:-simulated}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret-change-me}
       JUNTOSSEFAZ_BASE_URL: ${JUNTOSSEFAZ_BASE_URL:-https://www.juntosefaz.com.br/gateway/api/v1}
