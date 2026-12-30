@@ -1,6 +1,7 @@
 package com.cafeaurora.exception;
 
 import com.cafeaurora.payment.GatewayException;
+import com.cafeaurora.payment.InvalidWebhookException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -77,6 +78,18 @@ public class GlobalExceptionHandler {
                 request
         );
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(problem);
+    }
+
+    @ExceptionHandler(InvalidWebhookException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidWebhook(InvalidWebhookException ex, HttpServletRequest request) {
+        ProblemDetail problem = buildProblem(
+                HttpStatus.BAD_REQUEST,
+                "Webhook inválido",
+                ex.getMessage(),
+                "INVALID_WEBHOOK",
+                request
+        );
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem);
     }
 
     @ExceptionHandler({

@@ -54,7 +54,7 @@ public class SimulatedPaymentGatewayService implements PaymentGatewayService {
     @Override
     public GatewayWebhookEvent parseAndVerifyWebhook(String rawPayload, String signatureHeader) {
         if (!HmacSigner.isValid(rawPayload, signatureHeader, properties.webhookSecret())) {
-            throw new GatewayException("Assinatura do webhook inválida");
+            throw new InvalidWebhookException("Assinatura do webhook inválida");
         }
         try {
             Map<String, Object> payload = objectMapper.readValue(rawPayload, new TypeReference<>() {
@@ -64,21 +64,21 @@ public class SimulatedPaymentGatewayService implements PaymentGatewayService {
             String status = asString(payload.get("status"));
 
             if (eventId == null || eventId.isBlank() || externalId == null || externalId.isBlank() || status == null) {
-                throw new GatewayException("Webhook simulado deve conter eventId, externalId e status");
+                throw new InvalidWebhookException("Webhook simulado deve conter eventId, externalId e status");
             }
 
             PaymentStatus paymentStatus;
             try {
                 paymentStatus = PaymentStatus.valueOf(status.trim().toUpperCase());
             } catch (IllegalArgumentException ex) {
-                throw new GatewayException("Status de pagamento desconhecido: " + status);
+                throw new InvalidWebhookException("Status de pagamento desconhecido: " + status);
             }
 
             return new GatewayWebhookEvent(eventId, externalId, paymentStatus, payload);
-        } catch (GatewayException ex) {
+        } catch (InvalidWebhookException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new GatewayException("Payload de webhook inválido", ex);
+            throw new InvalidWebhookException("Payload de webhook inválido", ex);
         }
     }
 

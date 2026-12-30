@@ -115,7 +115,7 @@ public class PagsmilePaymentGatewayService implements PaymentGatewayService {
     @Override
     public GatewayWebhookEvent parseAndVerifyWebhook(String rawPayload, String signatureHeader) {
         if (!HmacSigner.isValid(rawPayload, signatureHeader, properties.webhookSecret())) {
-            throw new GatewayException("Assinatura do webhook inválida");
+            throw new InvalidWebhookException("Assinatura do webhook inválida");
         }
         try {
             Map<String, Object> payload = objectMapper.readValue(rawPayload, new TypeReference<>() {
@@ -125,7 +125,7 @@ public class PagsmilePaymentGatewayService implements PaymentGatewayService {
             String eventId = firstNonBlank(payload, "event_id", "id");
 
             if (externalId == null || status == null) {
-                throw new GatewayException("Webhook da Pagsmile sem external_id ou status");
+                throw new InvalidWebhookException("Webhook da Pagsmile sem external_id ou status");
             }
             if (eventId == null) {
                 eventId = sha256(rawPayload);
@@ -133,10 +133,10 @@ public class PagsmilePaymentGatewayService implements PaymentGatewayService {
 
             PaymentStatus paymentStatus = mapStatus(status);
             return new GatewayWebhookEvent(eventId, externalId, paymentStatus, payload);
-        } catch (GatewayException ex) {
+        } catch (InvalidWebhookException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new GatewayException("Payload de webhook inválido", ex);
+            throw new InvalidWebhookException("Payload de webhook inválido", ex);
         }
     }
 
@@ -147,7 +147,7 @@ public class PagsmilePaymentGatewayService implements PaymentGatewayService {
             case "FAILED", "DECLINED", "REJECTED", "ERROR", "PAYMENT_FAILED" -> PaymentStatus.FAILED;
             case "CANCELED", "CANCELLED", "EXPIRED", "CLOSED" -> PaymentStatus.CANCELED;
             case "PENDING", "PROCESSING", "WAITING_PAYMENT" -> PaymentStatus.PENDING;
-            default -> throw new GatewayException("Status de webhook desconhecido: " + rawStatus);
+            default -> throw new InvalidWebhookException("Status de webhook desconhecido: " + rawStatus);
         };
     }
 
