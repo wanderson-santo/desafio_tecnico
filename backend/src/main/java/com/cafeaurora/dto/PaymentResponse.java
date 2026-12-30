@@ -29,9 +29,9 @@ public record PaymentResponse(
         PaymentStatus status,
         @Schema(description = "Método de pagamento", example = "PIX")
         String method,
-        @Schema(description = "Provedor do gateway", example = "simulated")
+        @Schema(description = "Provedor do gateway", example = "juntossefaz", allowableValues = {"juntossefaz", "simulated"})
         String provider,
-        @Schema(description = "Identificador externo da cobrança na gateway", example = "sim_9a8b7c6d5e4f4a3b2c1d0e9f8a7b6c5d")
+        @Schema(description = "Identificador externo da cobrança na gateway", example = "payments_0123456789abcdef")
         String externalId,
         @Schema(description = "Código Pix copia-e-cola para geração do QR Code")
         String qrCode,
@@ -39,7 +39,7 @@ public record PaymentResponse(
         String checkoutUrl,
         @Schema(description = "Metadados retornados pela gateway")
         Map<String, Object> metadata,
-        @Schema(description = "Indica se o modo sandbox/simulado está ativo", example = "true")
+        @Schema(description = "Indica se o modo sandbox/staging está ativo (simulated ou juntossefaz)", example = "true")
         boolean sandbox,
         @Schema(description = "Data/hora de criação (UTC)")
         Instant createdAt,

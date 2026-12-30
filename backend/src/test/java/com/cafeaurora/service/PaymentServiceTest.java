@@ -186,6 +186,9 @@ class PaymentServiceTest {
         UUID txId = UUID.randomUUID();
         ReflectionTestUtils.setField(tx, "id", txId);
         when(gatewayRouter.isSandbox()).thenReturn(true);
+        when(gatewayRouter.active()).thenReturn(gateway);
+        when(gateway.simulateOutcome("sim_abc", PaymentStatus.PAID)).thenReturn(
+                new GatewayWebhookEvent("sim_evt_test", "sim_abc", PaymentStatus.PAID, Map.of("source", "simulation")));
         when(paymentTransactionRepository.findWithOrderById(txId)).thenReturn(Optional.of(tx));
         doAnswer(invocation -> {
             GatewayWebhookEvent event = invocation.getArgument(0);

@@ -19,7 +19,7 @@ class SimulatedPaymentGatewayServiceTest {
     @BeforeEach
     void setUp() {
         PaymentProperties properties = new PaymentProperties("simulated", SECRET,
-                new PaymentProperties.Pagsmile("https://sandbox.example", "app", "key", "secret", "/payments"));
+                new PaymentProperties.JuntosSeFaz(null, null, null, 0, 0));
         gateway = new SimulatedPaymentGatewayService(properties, new ObjectMapper());
     }
 
@@ -63,6 +63,16 @@ class SimulatedPaymentGatewayServiceTest {
         assertThatThrownBy(() -> gateway.parseAndVerifyWebhook(payload, "assinatura-invalida"))
                 .isInstanceOf(InvalidWebhookException.class)
                 .hasMessageContaining("Assinatura");
+    }
+
+    @Test
+    void createsSyntheticWebhookEventForSandboxSimulation() {
+        GatewayWebhookEvent event = gateway.simulateOutcome("sim_abc", PaymentStatus.CANCELED);
+
+        assertThat(event.eventId()).startsWith("sim_evt_");
+        assertThat(event.externalId()).isEqualTo("sim_abc");
+        assertThat(event.status()).isEqualTo(PaymentStatus.CANCELED);
+        assertThat(event.payload()).containsEntry("source", "simulation");
     }
 
     @Test

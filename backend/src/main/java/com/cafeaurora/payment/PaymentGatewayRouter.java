@@ -10,7 +10,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Seleciona o gateway ativo conforme `app.payment.gateway` (simulated | pagsmile).
+ * Seleciona o gateway ativo conforme `app.payment.gateway` (simulated | juntossefaz).
  */
 @Component
 public class PaymentGatewayRouter {
@@ -45,6 +45,8 @@ public class PaymentGatewayRouter {
     }
 
     public boolean isSandbox() {
-        return SimulatedPaymentGatewayService.PROVIDER.equals(activeProvider());
+        String provider = activeProvider();
+        return SimulatedPaymentGatewayService.PROVIDER.equals(provider)
+                || JuntosSeFazPaymentGatewayService.PROVIDER.equals(provider);
     }
 }

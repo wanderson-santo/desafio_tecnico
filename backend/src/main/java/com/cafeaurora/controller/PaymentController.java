@@ -114,9 +114,10 @@ public class PaymentController {
 
     @Operation(
             summary = "Recebe webhooks de pagamento",
-            description = "Valida a assinatura HMAC-SHA256 do header `X-Signature` e processa o evento de forma idempotente "
-                    + "pelo `eventId`. No modo simulated o payload esperado é "
-                    + "`{\"eventId\":\"...\",\"externalId\":\"...\",\"status\":\"PAID|FAILED|CANCELED\"}`."
+            description = "Valida a assinatura HMAC-SHA256 do header `X-Signature` com o segredo "
+                    + "`PAYMENT_WEBHOOK_SECRET` e processa o evento de forma idempotente pelo `eventId`. "
+                    + "Aceita `{\"eventId\":\"...\",\"externalId\":\"...\",\"status\":\"PAID|FAILED|CANCELED\"}` "
+                    + "ou status no formato da gateway (`approved`, `declined`, `cancelled`, `expired` etc.)."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Evento processado ou já processado anteriormente (duplicate=true)"),
@@ -139,9 +140,9 @@ public class PaymentController {
                             schema = @Schema(implementation = String.class),
                             examples = {
                                     @ExampleObject(name = "pagamentoAprovado",
-                                            value = "{\"eventId\":\"evt_123\",\"externalId\":\"sim_abc\",\"status\":\"PAID\"}"),
+                                            value = "{\"eventId\":\"evt_123\",\"externalId\":\"payments_0123456789abcdef\",\"status\":\"PAID\"}"),
                                     @ExampleObject(name = "pagamentoFalhou",
-                                            value = "{\"eventId\":\"evt_124\",\"externalId\":\"sim_abc\",\"status\":\"FAILED\"}")
+                                            value = "{\"eventId\":\"evt_124\",\"externalId\":\"payments_0123456789abcdef\",\"status\":\"FAILED\"}")
                             }
                     )
             )
@@ -151,9 +152,10 @@ public class PaymentController {
     }
 
     @Operation(
-            summary = "Simula a conclusão de um pagamento (modo sandbox)",
-            description = "Disponível apenas com PAYMENT_GATEWAY_MODE=simulated. Gera um evento idempotente e aplica "
-                    + "a transição de status como se um webhook tivesse sido recebido."
+            summary = "Simula a conclusão de um pagamento (modo sandbox/staging)",
+            description = "Disponível com PAYMENT_GATEWAY_MODE=simulated ou juntossefaz. No modo simulated gera um "
+                    + "evento local idempotente; no modo juntossefaz aciona o endpoint de ação da gateway "
+                    + "(approve, decline ou cancel) e aplica a transição via WebhookService."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Pagamento simulado e status atualizado"),

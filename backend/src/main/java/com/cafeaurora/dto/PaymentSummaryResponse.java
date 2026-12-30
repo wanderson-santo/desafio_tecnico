@@ -27,7 +27,7 @@ public record PaymentSummaryResponse(
         PaymentStatus status,
         @Schema(description = "Método de pagamento", example = "PIX")
         String method,
-        @Schema(description = "Provedor do gateway", example = "simulated")
+        @Schema(description = "Provedor do gateway", example = "juntossefaz")
         String provider,
         @Schema(description = "Data/hora de criação (UTC)")
         Instant createdAt,

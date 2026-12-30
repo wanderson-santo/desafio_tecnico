@@ -6,28 +6,51 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record PaymentProperties(
         String gateway,
         String webhookSecret,
-        Pagsmile pagsmile
+        JuntosSeFaz juntossefaz
 ) {
+
+    public static final String DEFAULT_JUNTOSSEFAZ_BASE_URL = "https://www.juntosefaz.com.br/gateway/api/v1";
+    public static final String DEFAULT_JUNTOSSEFAZ_PAYMENTS_PATH = "/payments";
 
     public PaymentProperties {
         if (gateway == null || gateway.isBlank()) {
             gateway = "simulated";
         }
-        if (pagsmile == null) {
-            pagsmile = new Pagsmile(null, null, null, null, "/api/v1/payments");
+        if (juntossefaz == null) {
+            juntossefaz = new JuntosSeFaz(null, null, null, 0, 0);
         }
     }
 
-    public record Pagsmile(
+    public record JuntosSeFaz(
             String baseUrl,
-            String appId,
-            String apiKey,
-            String secretKey,
-            String createPaymentPath
+            String token,
+            String paymentsPath,
+            int connectTimeoutMs,
+            int readTimeoutMs
     ) {
-        public Pagsmile {
-            if (createPaymentPath == null || createPaymentPath.isBlank()) {
-                createPaymentPath = "/api/v1/payments";
+        public JuntosSeFaz {
+            if (baseUrl == null || baseUrl.isBlank()) {
+                baseUrl = DEFAULT_JUNTOSSEFAZ_BASE_URL;
+            }
+            baseUrl = baseUrl.trim();
+            while (baseUrl.endsWith("/")) {
+                baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+            }
+            if (paymentsPath == null || paymentsPath.isBlank()) {
+                paymentsPath = DEFAULT_JUNTOSSEFAZ_PAYMENTS_PATH;
+            }
+            paymentsPath = paymentsPath.trim();
+            if (!paymentsPath.startsWith("/")) {
+                paymentsPath = "/" + paymentsPath;
+            }
+            while (paymentsPath.length() > 1 && paymentsPath.endsWith("/")) {
+                paymentsPath = paymentsPath.substring(0, paymentsPath.length() - 1);
+            }
+            if (connectTimeoutMs <= 0) {
+                connectTimeoutMs = 5_000;
+            }
+            if (readTimeoutMs <= 0) {
+                readTimeoutMs = 10_000;
             }
         }
     }

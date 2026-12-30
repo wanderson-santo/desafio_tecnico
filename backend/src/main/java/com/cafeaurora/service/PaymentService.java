@@ -24,8 +24,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -104,14 +102,16 @@ public class PaymentService {
     }
 
     /**
-     * Simula um webhook de pagamento no modo sandbox (PAID, FAILED ou CANCELED).
+     * Simula a conclusão de um pagamento no ambiente sandbox/staging (PAID, FAILED ou CANCELED).
+     * No modo {@code juntossefaz}, aciona o endpoint de ação correspondente na gateway de staging
+     * (approve/decline/cancel) e aplica o resultado via {@link WebhookService}.
      */
     @Transactional
     public PaymentResponse simulate(UUID paymentId, SimulatePaymentRequest request) {
         if (!gatewayRouter.isSandbox()) {
             throw new BusinessException(
                     "SIMULATION_NOT_AVAILABLE",
-                    "A simulação de pagamento só está disponível no modo sandbox (PAYMENT_GATEWAY_MODE=simulated)."
+                    "A simulação de pagamento só está disponível nos modos sandbox/staging (simulated ou juntossefaz)."
             );
         }
 
@@ -136,18 +136,9 @@ public class PaymentService {
             );
         }
 
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("source", "simulation");
-        payload.put("paymentId", paymentId.toString());
-        payload.put("outcome", outcome.name());
-
-        String eventId = "sim_evt_" + UUID.randomUUID();
-        webhookService.processEvent(new GatewayWebhookEvent(
-                eventId,
-                transaction.getExternalId(),
-                outcome,
-                payload
-        ));
+        GatewayWebhookEvent event = gatewayRouter.active()
+                .simulateOutcome(transaction.getExternalId(), outcome);
+        webhookService.processEvent(event);
 
         return PaymentResponse.from(transaction, transaction.getOrder(), true);
     }

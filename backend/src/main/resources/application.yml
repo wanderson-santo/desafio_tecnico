@@ -47,9 +47,9 @@ app:
   payment:
     gateway: ${PAYMENT_GATEWAY_MODE:simulated}
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-webhook-secret-change-me}
-    pagsmile:
-      base-url: ${PAGSMILE_BASE_URL:https://sandbox-api.pagsmile.com}
-      app-id: ${PAGSMILE_APP_ID:}
-      api-key: ${PAGSMILE_API_KEY:}
-      secret-key: ${PAGSMILE_SECRET_KEY:}
-      create-payment-path: ${PAGSMILE_CREATE_PAYMENT_PATH:/api/v1/payments}
+    juntossefaz:
+      base-url: ${JUNTOSSEFAZ_BASE_URL:https://www.juntosefaz.com.br/gateway/api/v1}
+      token: ${JUNTOSSEFAZ_TOKEN:}
+      payments-path: ${JUNTOSSEFAZ_PAYMENTS_PATH:/payments}
+      connect-timeout-ms: ${JUNTOSSEFAZ_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${JUNTOSSEFAZ_READ_TIMEOUT_MS:10000}

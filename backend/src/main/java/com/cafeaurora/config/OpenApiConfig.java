@@ -33,9 +33,13 @@ public class OpenApiConfig {
                                 5. `POST /api/payments/webhook` — callback da gateway (assinatura HMAC + idempotência).
                                 6. `GET /api/payments?status=...` — histórico de transações com filtro por status.
 
-                                Em `PAYMENT_GATEWAY_MODE=simulated` (padrão), use `POST /api/payments/{id}/simulate`
-                                para disparar a conclusão do pagamento como se fosse um webhook da gateway.
-                                Nenhuma credencial secreta da gateway é exposta ao front-end.
+                                Gateways suportados via `PAYMENT_GATEWAY_MODE`:
+                                - `juntossefaz` — integração com o staging do Juntos Se Faz (Bearer token somente no backend);
+                                - `simulated` — fallback local sem credenciais (padrão do projeto).
+
+                                Em ambos os modos de testes, `POST /api/payments/{id}/simulate` conclui o pagamento:
+                                no `juntossefaz` ele aciona `approve`, `decline` ou `cancel` na gateway de staging;
+                                no `simulated` gera o evento localmente. Nenhuma credencial secreta é exposta ao front-end.
                                 """)
                         .contact(new Contact().name("Café Aurora — Desafio Técnico"))
                         .license(new License().name("MIT")))

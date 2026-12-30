@@ -52,6 +52,18 @@ public class SimulatedPaymentGatewayService implements PaymentGatewayService {
     }
 
     @Override
+    public GatewayWebhookEvent simulateOutcome(String externalId, PaymentStatus outcome) {
+        if (outcome == null || outcome == PaymentStatus.PENDING) {
+            throw new GatewayException("Resultado de simulação inválido: " + outcome);
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("source", "simulation");
+        payload.put("externalId", externalId);
+        payload.put("outcome", outcome.name());
+        return new GatewayWebhookEvent("sim_evt_" + UUID.randomUUID(), externalId, outcome, payload);
+    }
+
+    @Override
     public GatewayWebhookEvent parseAndVerifyWebhook(String rawPayload, String signatureHeader) {
         if (!HmacSigner.isValid(rawPayload, signatureHeader, properties.webhookSecret())) {
             throw new InvalidWebhookException("Assinatura do webhook inválida");
