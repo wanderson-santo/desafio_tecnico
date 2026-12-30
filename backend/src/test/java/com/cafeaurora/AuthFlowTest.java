@@ -109,4 +109,19 @@ class AuthFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray());
     }
+
+    @Test
+    void exposesSwaggerUiConfigurationEndpointsPublicly() throws Exception {
+        mockMvc.perform(get("/api/docs-json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.openapi").exists());
+
+        mockMvc.perform(get("/api/docs-json/swagger-config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.configUrl").value("/api/docs-json/swagger-config"))
+                .andExpect(jsonPath("$.url").value("/api/docs-json"));
+
+        mockMvc.perform(get("/api/docs"))
+                .andExpect(status().is3xxRedirection());
+    }
 }
