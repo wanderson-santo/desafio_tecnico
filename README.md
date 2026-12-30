@@ -39,7 +39,7 @@ Aplicação web full stack desenvolvida para o desafio técnico de Estágio Full
 - Validação estrita de entrada com Bean Validation e erros no padrão **RFC 7807 (`application/problem+json`)**.
 - Tratamento global de erros com status semânticos: `200`, `201`, `400`, `404`, `422`, `500`.
 - Persistência de `products`, `orders`, `order_items`, `payment_transactions` e `webhook_events`.
-- Camada isolada de pagamento (`PaymentGatewayService`) com provedor **simulado** e adaptador **Pagsmile Sandbox**.
+- Camada isolada de pagamento (`PaymentGatewayService`) com provedor **simulado** e adaptador **Juntos Se Faz (staging)**.
 - Webhook com validação de assinatura **HMAC-SHA256** e **idempotência** por `eventId` (checagem + constraint única no banco).
 - Documentação Swagger/OpenAPI com schemas, exemplos, parâmetros e códigos de resposta.
 - Logs estruturados em JSON com `requestId` por requisição (MDC) e resumo de acesso HTTP.
@@ -77,7 +77,7 @@ desafio_tecnico/
 │       │   ├── domain/         # entidades JPA + enums de status
 │       │   ├── dto/            # records de request/response + validação
 │       │   ├── exception/      # exceções + GlobalExceptionHandler (ProblemDetail)
-│       │   ├── payment/        # PaymentGatewayService, provider simulado, Pagsmile, HMAC, properties
+│       │   ├── payment/        # PaymentGatewayService, provider simulado, Juntos Se Faz, HMAC, properties
 │       │   ├── repository/     # Spring Data JPA
 │       │   └── service/        # regras de negócio: pedido, pagamento, webhook
 │       ├── main/resources/
@@ -110,7 +110,7 @@ API Spring Boot ──► PostgreSQL
    │  cria pedido PENDING e transação PENDING
    │  4. PaymentGatewayService.createCharge(...)
    ▼
-Gateway (simulated local | Pagsmile Sandbox)
+Gateway (simulated local | Juntos Se Faz staging)
    │  retorna externalId + qrCode Pix (+ checkoutUrl)
    ▼
 API devolve QR Code/copia-e-cola ao navegador
@@ -148,6 +148,8 @@ Pré-requisitos: Docker 20+ com Docker Compose v2.
 ```bash
 # na raiz do projeto
 cp .env.example .env
+# opcional: para usar o staging do Juntos Se Faz, preencha JUNTOSSEFAZ_TOKEN
+# e altere PAYMENT_GATEWAY_MODE=juntossefaz no .env
 docker compose up --build
 ```
 
@@ -192,7 +194,9 @@ As migrações Flyway e o seed do catálogo rodam automaticamente ao iniciar a A
 ```bash
 cd backend
 cp .env.example .env
-# Os defaults de application.yml já funcionam com o PostgreSQL local acima.
+# Os defaults de application.yml já funcionam com o PostgreSQL local acima (modo simulated).
+# Para usar o staging do Juntos Se Faz, preencha JUNTOSSEFAZ_TOKEN e mude
+# PAYMENT_GATEWAY_MODE=juntossefaz no .env local.
 # Para sobrescrever, exporte as variáveis do .env (o Spring lê variáveis de ambiente):
 set -a && source .env && set +a
 
@@ -228,22 +232,22 @@ Nenhuma credencial real está versionada. Os arquivos `.env` estão no `.gitigno
 | `BACKEND_PORT` | `8080` | Porta publicada da API |
 | `FRONTEND_PORT` | `3000` | Porta publicada do front-end (Nginx) |
 | `APP_CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Origens permitidas para chamadas diretas à API |
-| `PAYMENT_GATEWAY_MODE` | `simulated` | `simulated` (sem credenciais) ou `pagsmile` |
+| `PAYMENT_GATEWAY_MODE` | `simulated` | `simulated` (sem credenciais) ou `juntossefaz` (staging real) |
 | `PAYMENT_WEBHOOK_SECRET` | `dev-webhook-secret-change-me` | Segredo HMAC-SHA256 para validar `X-Signature` dos webhooks |
-| `PAGSMILE_BASE_URL` | `https://sandbox-api.pagsmile.com` | Base URL da API Pagsmile |
-| `PAGSMILE_APP_ID` | *(vazio)* | App ID da Pagsmile (obrigatório no modo `pagsmile`) |
-| `PAGSMILE_API_KEY` | *(vazio)* | API Key da Pagsmile (obrigatória no modo `pagsmile`) |
-| `PAGSMILE_SECRET_KEY` | *(vazio)* | Secret Key da Pagsmile (obrigatória no modo `pagsmile`) |
-| `PAGSMILE_CREATE_PAYMENT_PATH` | `/api/v1/payments` | Path de criação de cobrança (ajustável conforme contrato da conta) |
+| `JUNTOSSEFAZ_BASE_URL` | `https://www.juntosefaz.com.br/gateway/api/v1` | Base URL da API de staging do Juntos Se Faz |
+| `JUNTOSSEFAZ_TOKEN` | *(vazio)* | Token pessoal Bearer do Juntos Se Faz (obrigatório no modo `juntossefaz`; nunca commitar) |
+| `JUNTOSSEFAZ_PAYMENTS_PATH` | `/payments` | Path de criação/ação de cobranças |
+| `JUNTOSSEFAZ_CONNECT_TIMEOUT_MS` | `5000` | Timeout de conexão HTTP com a gateway (ms) |
+| `JUNTOSSEFAZ_READ_TIMEOUT_MS` | `10000` | Timeout de leitura HTTP com a gateway (ms) |
 | `VITE_API_URL` | `/api` | Build arg do front-end (URL base da API no navegador) |
 
 ### Back-end — `backend/.env.example`
 
 Contém as mesmas variáveis de aplicação com os nomes lidos pelo Spring:
 
-`SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `APP_CORS_ALLOWED_ORIGINS`, `PAYMENT_GATEWAY_MODE`, `PAYMENT_WEBHOOK_SECRET`, `PAGSMILE_BASE_URL`, `PAGSMILE_APP_ID`, `PAGSMILE_API_KEY`, `PAGSMILE_SECRET_KEY`, `PAGSMILE_CREATE_PAYMENT_PATH`.
+`SERVER_PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `APP_CORS_ALLOWED_ORIGINS`, `PAYMENT_GATEWAY_MODE`, `PAYMENT_WEBHOOK_SECRET`, `JUNTOSSEFAZ_BASE_URL`, `JUNTOSSEFAZ_TOKEN`, `JUNTOSSEFAZ_PAYMENTS_PATH`, `JUNTOSSEFAZ_CONNECT_TIMEOUT_MS`, `JUNTOSSEFAZ_READ_TIMEOUT_MS`.
 
-Os valores têm defaults seguros para desenvolvimento em `application.yml` via placeholders `${VAR:default}`. Ao subir com `PAYMENT_GATEWAY_MODE=pagsmile`, a aplicação **falha no startup** com mensagem clara se alguma credencial obrigatória estiver vazia.
+Os valores têm defaults seguros para desenvolvimento em `application.yml` via placeholders `${VAR:default}`. Ao subir com `PAYMENT_GATEWAY_MODE=juntossefaz`, a aplicação **falha no startup** com mensagem clara se `JUNTOSSEFAZ_TOKEN` estiver vazio ou `JUNTOSSEFAZ_BASE_URL` for inválida.
 
 ### Front-end — `frontend/.env.example`
 
@@ -252,31 +256,36 @@ Os valores têm defaults seguros para desenvolvimento em `application.yml` via p
 | `VITE_API_URL` | `/api` | Prefixo das chamadas HTTP do cliente (`src/lib/api.ts`). Em dev/produção o proxy encaminha `/api` ao back-end |
 | `VITE_PROXY_TARGET` | `http://localhost:8080` | Apenas desenvolvimento: alvo do proxy do Vite |
 
-> **Regra de segurança:** `PAGSMILE_SECRET_KEY`, `PAGSMILE_API_KEY` e `PAYMENT_WEBHOOK_SECRET` existem somente no back-end/Compose. O bundle do front-end contém apenas `VITE_*` (públicas). Todo o fluxo de pagamento passa pela nossa API.
+> **Regra de segurança:** `JUNTOSSEFAZ_TOKEN` e `PAYMENT_WEBHOOK_SECRET` existem somente no back-end/Compose. O bundle do front-end contém apenas `VITE_*` (públicas). Todo o fluxo de pagamento passa pela nossa API.
 
 ---
 
 ## Gateway de pagamento e fluxo Pix
 
-### Escolha: Pagsmile (Sandbox) + modo simulado
+### Escolha: Juntos Se Faz (staging) + modo simulado
 
-Foi escolhida a **Pagsmile** por ser uma gateway brasileira com documentação pública de Pix/sandbox. A integração foi isolada atrás da interface `PaymentGatewayService`:
+A integração principal usa a API de **staging do Juntos Se Faz** (`https://www.juntosefaz.com.br/gateway/api/v1`, documentação em `https://www.juntosefaz.com.br/gateway/docs`). O ambiente de staging é **stateless/simulado**: não persiste dados, aceita apenas dados fictícios, ignora campos desconhecidos, limita 120 requisições por minuto por IP e autentica via `Authorization: Bearer <token>`. A criação (`POST /payments`) devolve `id`, `status`, `environment`, `simulated`, `created_at` e `pix_code` (código fictício `SIMULATED_PIX_NOT_PAYABLE_...`, não pagável). A integração fica isolada atrás da interface `PaymentGatewayService`:
 
-- `SimulatedPaymentGatewayService` (`provider = simulated`) — **modo padrão**. Gera `externalId` (`sim_...`), um payload Pix fictício no formato EMV e metadados de sandbox. Não exige credenciais e permite demonstrar todo o fluxo, inclusive webhook assinado.
-- `PagsmilePaymentGatewayService` (`provider = pagsmile`, ativado por `PAYMENT_GATEWAY_MODE=pagsmile`) — adaptador HTTP com `RestClient` usando `PAGSMILE_BASE_URL`, `PAGSMILE_APP_ID`, `PAGSMILE_API_KEY`, `PAGSMILE_SECRET_KEY` e `PAGSMILE_CREATE_PAYMENT_PATH`. Envia a cobrança Pix e normaliza `id`/`transaction_id`, `qr_code`/`pix_code` e `checkout_url`/`payment_url`. O webhook normaliza status (`PAID`/`APPROVED`/`COMPLETED`/… → `PAID`, `FAILED`/`DECLINED`/… → `FAILED`, `CANCELED`/`CANCELLED`/`EXPIRED` → `CANCELED`).
-- `PaymentGatewayRouter` seleciona o provedor ativo e informa se o modo sandbox está habilitado (usado para exibir os controles de simulação e o campo `sandbox` na resposta).
+- `SimulatedPaymentGatewayService` (`provider = simulated`) — **modo padrão do projeto**, útil para rodar sem token. Gera `externalId` (`sim_...`), um payload Pix fictício no formato EMV e metadados de sandbox; simula o resultado localmente sem chamar serviço externo.
+- `JuntosSeFazPaymentGatewayService` (`provider = juntossefaz`, ativado por `PAYMENT_GATEWAY_MODE=juntossefaz`) — adaptador HTTP com `RestClient` + `JdkClientHttpRequestFactory` usando `JUNTOSSEFAZ_BASE_URL`, `JUNTOSSEFAZ_TOKEN`, `JUNTOSSEFAZ_PAYMENTS_PATH` e timeouts configuráveis. Envia `POST /payments` com `amount`, `currency: "BRL"`, `method: "pix"`, `reference` (id do pedido), dados do cliente e metadados; lê `id` e `pix_code`; mapeia erros HTTP (`400`, `401`, `404`, `413`, `422`, `429`, `5xx`) e de rede para `GatewayException` incluindo o código `error` retornado pela gateway; normaliza status (`approved`/`confirmed`/`captured`/`paid` → `PAID`, `declined`/`failed`/`rejected` → `FAILED`, `cancelled`/`canceled`/`expired` → `CANCELED`, `pending`/`processing` → `PENDING`). Exige token não vazio e URL `http(s)` no startup.
+- `PaymentGatewayRouter` seleciona o provedor ativo e informa se o modo sandbox/staging está habilitado (`simulated` ou `juntossefaz`), controlando o campo `sandbox` da resposta e os controles de simulação no front-end.
 
-> **Observação de transparência:** o adaptador Pagsmile está estruturado e compilando, com contrato de request/response e verificação HMAC configuráveis, mas **não foi testado contra a Pagsmile real** porque não havia credenciais sandbox disponíveis. Ao usar credenciais reais, confira os nomes exatos dos campos e o esquema de autenticação na documentação oficial da sua conta e ajuste o mapeamento em `PagsmilePaymentGatewayService` se necessário. O modo `simulated` cobre 100% do fluxo funcional e é o padrão do projeto.
+**Simulação de desfecho no staging:** como a documentação do Juntos Se Faz não descreve entrega de callback/webhook (apenas um recurso mock de CRUD em `/webhooks`), o fluxo local mantém `POST /api/payments/webhook` com HMAC-SHA256 (`X-Signature`) e idempotência por `eventId`. Para demonstrar o ciclo completo no front-end, `POST /api/payments/{id}/simulate` com `{"outcome":"PAID"|"FAILED"|"CANCELED"}`:
+
+- em `simulated`, gera um `GatewayWebhookEvent` local;
+- em `juntossefaz`, chama `POST /payments/{externalId}/approve|decline|cancel` no staging, valida o status retornado e aplica o evento normalizado pelo mesmo `WebhookService.processEvent`.
+
+> **Observação de transparência:** o adaptador Juntos Se Faz foi implementado conforme a documentação pública oficial de staging e validado por testes automatizados com um servidor HTTP local que replica o contrato documentado, **mas não foi executado contra o staging real** porque nenhum token pessoal estava configurado no ambiente de desenvolvimento. Para testar ao vivo, defina `JUNTOSSEFAZ_TOKEN` no `.env` local, ajuste `PAYMENT_GATEWAY_MODE=juntossefaz` e suba a API; o token nunca deve ser commitado. O modo `simulated` cobre 100% do fluxo funcional sem credenciais.
 
 ### Como o front-end inicia o pagamento
 
 1. `POST /api/orders` — cria o pedido no back-end (preços e total calculados no servidor a partir do banco; nunca confia no preço enviado pelo cliente).
-2. `POST /api/orders/{orderId}/payments` — cria/retoma a transação `PENDING` e solicita a cobrança à gateway ativa. Retorna `{ id, status, amount, qrCode, checkoutUrl, externalId, sandbox, ... }`.
+2. `POST /api/orders/{orderId}/payments` — cria/retoma a transação `PENDING` e solicita a cobrança à gateway ativa. Retorna `{ id, status, amount, qrCode, checkoutUrl, externalId, provider, sandbox, ... }`.
 3. O front-end renderiza o QR Code (`qrcode.react`) e o código copia-e-cola.
 4. `GET /api/payments/{id}` — polling a cada 2,5 s enquanto `PENDING`.
 5. Atualização de status:
-   - **Produção/gateway:** `POST /api/payments/webhook` com header `X-Signature` (`HMAC-SHA256` hexadecimal do corpo bruto; também aceita prefixo `sha256=`). Assinatura inválida → `400 INVALID_WEBHOOK`.
-   - **Sandbox (`simulated`):** `POST /api/payments/{id}/simulate` com `{"outcome":"PAID" | "FAILED" | "CANCELED"}`. Internamente gera um `GatewayWebhookEvent` e passa pelo mesmo `WebhookService.processEvent`, exercitando a mesma regra de idempotência. Em modo `pagsmile`, esse endpoint retorna `422 SIMULATION_NOT_AVAILABLE`.
+   - **Webhook:** `POST /api/payments/webhook` com header `X-Signature` (`HMAC-SHA256` hexadecimal do corpo bruto; também aceita prefixo `sha256=`). Assinatura inválida → `400 INVALID_WEBHOOK`. Aceita `externalId`/`id`/`payment_id`/`transaction_id` e status tanto no padrão interno (`PAID`/`FAILED`/`CANCELED`) quanto nos nomes da gateway (`approved`, `declined`, `cancelled`, `expired` etc.).
+   - **Sandbox/staging (`simulated` ou `juntossefaz`):** `POST /api/payments/{id}/simulate` com `{"outcome":"PAID" | "FAILED" | "CANCELED"}`. Em `simulated` gera um `GatewayWebhookEvent` local; em `juntossefaz` aciona `approve`/`decline`/`cancel` no staging e aplica o resultado pelo mesmo `WebhookService.processEvent`, exercitando a mesma regra de idempotência.
 6. **Idempotência:** `webhook_events.event_id` tem constraint única; se o mesmo `eventId` chegar novamente, a API responde `200` com `duplicate: true` sem aplicar nova transição. Eventos fora de ordem ou para transação já finalizada são registrados sem sobrescrever o status final.
 7. O histórico `GET /api/payments?status=...` reflete imediatamente a mudança.
 
@@ -346,7 +355,7 @@ Ou faça tudo pela interface do Swagger UI em **Try it out**.
 
 ## Testes automatizados
 
-### Back-end — 29 testes
+### Back-end — 42 testes
 
 ```bash
 cd backend
@@ -357,9 +366,12 @@ cd backend
   - `OrderServiceTest` — cálculo de total a partir do preço do banco, agrupamento de itens duplicados, produto inexistente, estoque insuficiente.
   - `PaymentServiceTest` — criação de transação `PENDING` com dados da gateway, reaproveitamento de `PENDING`, bloqueio de pedido já pago, retry após falha, regras de simulação.
   - `WebhookServiceTest` — transições para `PAID`/`FAILED`/`CANCELED`, idempotência por `eventId`, não sobrescrita de status final, `externalId` desconhecido.
-  - `SimulatedPaymentGatewayServiceTest` — geração de cobrança, validação de assinatura HMAC (com e sem prefixo `sha256=`), assinatura inválida, status desconhecido.
+  - `SimulatedPaymentGatewayServiceTest` — geração de cobrança, validação de assinatura HMAC (com e sem prefixo `sha256=`), assinatura inválida, status desconhecido, evento sintético de simulação.
+  - `JuntosSeFazPaymentGatewayServiceTest` — validação de token/URL no startup, criação de cobrança com Bearer token e payload esperado, mapeamento de respostas e erros HTTP (`401`/`503`/`422`), simulação via `approve`/`decline`/`cancel`, normalização de status e webhook assinado.
 - **Integração (`@SpringBootTest` + MockMvc + H2 em modo PostgreSQL):**
   - `OrderPaymentFlowTest` — catálogo e filtros, validação/erros (`400`, `404`, `422`), criação de pedido, fluxo completo pedido → Pix → simulação `PAID` → pedido `PAID` → bloqueio de novo pagamento, webhook assinado + duplicado idempotente, histórico filtrado/paginado, falha + retry + cancelamento.
+  - `JuntosSeFazGatewayContextTest` — ativação condicional do adaptador Juntos Se Faz quando `PAYMENT_GATEWAY_MODE=juntossefaz`.
+  - `JuntosSeFazFlowTest` — fluxo completo em modo `juntossefaz` contra um servidor HTTP local que replica o contrato de staging: criação de cobrança com Bearer token e simulação `PAID`/`FAILED`/`CANCELED` via ações da gateway, refletidas em `PaymentTransaction`, `Order` e `WebhookService`.
 
 ### Front-end — 18 testes
 
@@ -407,7 +419,8 @@ cd frontend && npm run build
 - **Preço e total no servidor:** o payload do pedido envia apenas `productId` e `quantity`; preços vêm do banco, evitando manipulação no cliente.
 - **Snapshot do item:** `order_items` guarda nome e preço unitário no momento da compra para preservar histórico.
 - **Idempotência simples e robusta:** checagem por `eventId` + `UNIQUE` no banco; transições só ocorrem a partir de `PENDING`.
-- **Simulação isolada:** o botão de sandbox existe apenas quando `sandbox=true` e chama um endpoint que passa pelo mesmo `WebhookService`, mantendo o fluxo real de estados.
+- **Simulação isolada:** o botão de sandbox existe apenas quando `sandbox=true` (modos `simulated` ou `juntossefaz`) e passa pelo mesmo `WebhookService`; no modo `juntossefaz`, aciona primeiro a ação correspondente na gateway de staging.
+- **Fallback simulado:** `simulated` continua sendo o padrão do projeto para rodar sem credenciais; `juntossefaz` é ativado explicitamente por `PAYMENT_GATEWAY_MODE=juntossefaz` + `JUNTOSSEFAZ_TOKEN`.
 - **Reaproveitamento de PENDING:** evita múltiplos QR Codes acidentais para o mesmo pedido em duplo clique/refresh.
 - **Monorepo pragmático:** sem complexidade de workspaces no front-end; pastas `backend/` e `frontend/` independentes com Dockerfiles próprios.
 - **H2 nos testes de integração:** testes rápidos e sem dependência de Docker; a compatibilidade real com PostgreSQL 17 + Flyway + `ddl-auto=validate` foi verificada manualmente (ver abaixo).
@@ -419,14 +432,14 @@ cd frontend && npm run build
 Conforme requisito do edital, esta seção detalha o uso de IA no desenvolvimento:
 
 - **Ferramentas utilizadas:** agente de código OpenCode com modelo de linguagem (DeepSeek V4.1 Flash) durante toda a estruturação do repositório, geração de boilerplate, implementação inicial, criação de testes e redação desta documentação. O escopo, a stack (Java + Spring Boot no back-end, React no front-end) e a escolha do domínio foram definidos em conjunto com o autor do repositório antes do início do código.
-- **O que foi gerado com apoio de IA:** estrutura do monorepo, entidades/migrações Flyway, controllers/services/repositories, camada de gateway simulada e adaptador Pagsmile, configuração de OpenAPI e logs, componentes React/Tailwind, testes automatizados e README.
+- **O que foi gerado com apoio de IA:** estrutura do monorepo, entidades/migrações Flyway, controllers/services/repositories, camada de gateway simulada e adaptador Juntos Se Faz (substituindo o esqueleto inicial de Pagsmile), configuração de OpenAPI e logs, componentes React/Tailwind, testes automatizados e README.
 - **Como o código foi revisado e validado manualmente:**
-  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 18 commits incrementais.
-  - **Back-end:** `./mvnw test` executado com sucesso — **29 testes** (unitários + integração). Adicionalmente, a API foi empacotada e executada de verdade contra um **PostgreSQL 17** local com Flyway aplicando as migrações e Hibernate com `ddl-auto=validate`; o fluxo completo foi exercitado via HTTP (catálogo com filtros, criação de pedido, cobrança Pix simulada, simulação `PAID`, histórico, webhook assinado com HMAC e reenvio idempotente, respostas `404`/`422`, OpenAPI JSON e Swagger UI).
+  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 22 commits incrementais.
+  - **Back-end:** `./mvnw test` executado com sucesso — **42 testes** (unitários + integração), incluindo o adaptador Juntos Se Faz e o fluxo completo em modo `juntossefaz` com servidor HTTP local. Adicionalmente, a API foi empacotada e executada de verdade contra um **PostgreSQL 17** local com Flyway aplicando as migrações e Hibernate com `ddl-auto=validate`; o fluxo completo foi exercitado via HTTP (catálogo com filtros, criação de pedido, cobrança Pix, simulação `PAID`, histórico, webhook assinado com HMAC e reenvio idempotente, respostas `404`/`422`, OpenAPI JSON e Swagger UI). A migração de gateway não alterou schema nem migrações.
   - **Bug encontrado e corrigido nessa validação real:** a query de busca de produtos usava parâmetro opcional nulo que o PostgreSQL tipava como `bytea` (`lower(bytea)` não existe). A query foi ajustada com `cast(... as string)` no JPQL (commit `fix(backend)`).
   - **Front-end:** `npm test` (**18 testes**), `npm run build` (TypeScript + Vite) e `npm run lint` (oxlint, apenas um aviso não bloqueante de Fast Refresh) executados com sucesso.
   - **Docker:** `docker compose config` validou a sintaxe e a interpolação do arquivo; a construção das imagens e a subida completa dos três containers **não foram executadas neste ambiente** porque o daemon Docker não estava disponível/ativo. Os Dockerfiles seguem build multi-stage padrão e os healthchecks usam `wget`/Actuator.
-  - **Pagsmile:** o adaptador real não foi testado contra a gateway por ausência de credenciais sandbox; o modo `simulated` foi usado para validar todo o fluxo de pagamento. O código do adaptador deve ser conferido com a documentação oficial da Pagsmile ao plugar credenciais reais.
+  - **Juntos Se Faz (staging):** o adaptador real foi implementado conforme a documentação oficial de staging e validado com testes automatizados usando um servidor HTTP local que replica o contrato (`POST /payments` e ações `approve`/`decline`/`cancel`), mas não foi executado contra o staging real porque não havia token pessoal configurado no ambiente de desenvolvimento. Para validar ao vivo, configure `JUNTOSSEFAZ_TOKEN` no `.env` e `PAYMENT_GATEWAY_MODE=juntossefaz`; o token não é versionado. O modo `simulated` permanece como padrão sem credenciais.
 - **Responsabilidade:** o uso de IA foi tratado como apoio de produtividade; o autor do repositório é responsável por revisar, ajustar e validar o código antes de submeter o desafio.
 
 ---
@@ -453,5 +466,9 @@ O histórico foi construído de forma incremental e atômica, com Conventional C
 16. `chore(docker): add multi-stage Dockerfiles and docker-compose for full stack`
 17. `fix(backend): cast optional product search filters for PostgreSQL compatibility`
 18. `docs: write complete README with architecture, setup, gateway flow and AI transparency`
+19. `feat(backend): migrate payment gateway from Pagsmile to Juntos Se Faz`
+20. `test(backend): cover Juntos Se Faz charge, webhook and staging simulation flow`
+21. `chore: update environment examples and compose for Juntos Se Faz`
+22. `docs: update README for Juntos Se Faz gateway migration`
 
 > A página de histórico de transações (`/transacoes`) foi entregue junto do commit da tela de pagamento por compartilhar o mesmo fluxo de polling/status.
