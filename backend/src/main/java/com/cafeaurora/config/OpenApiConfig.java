@@ -54,7 +54,7 @@ public class OpenApiConfig {
                         .description("README do projeto (arquitetura, setup e fluxo de pagamento)")
                         .url("https://github.com/wanderson-santo/desafio_tecnico#readme"))
                 .servers(List.of(
-                        new Server().url("http://localhost:8080").description("Ambiente local (dev)")
+                        new Server().url("/").description("Mesma origem da API (local ou produção)")
                 ))
                 .tags(List.of(
                         new Tag().name("Autenticação").description("Login do administrador e token JWT"),
