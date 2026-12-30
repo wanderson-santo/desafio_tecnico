@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cafe-aurora-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cafeaurora}
+      POSTGRES_USER: ${POSTGRES_USER:-cafeaurora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cafeaurora_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cafeaurora} -d ${POSTGRES_DB:-cafeaurora}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - cafe-aurora
+
+  backend:
+    build:
+      context: ./backend
+    container_name: cafe-aurora-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-cafeaurora}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-cafeaurora}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-cafeaurora_dev_password}
+      SERVER_PORT: 8080
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      PAYMENT_GATEWAY_MODE: ${PAYMENT_GATEWAY_MODE:-simulated}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-webhook-secret-change-me}
+      PAGSMILE_BASE_URL: ${PAGSMILE_BASE_URL:-https://sandbox-api.pagsmile.com}
+      PAGSMILE_APP_ID: ${PAGSMILE_APP_ID:-}
+      PAGSMILE_API_KEY: ${PAGSMILE_API_KEY:-}
+      PAGSMILE_SECRET_KEY: ${PAGSMILE_SECRET_KEY:-}
+      PAGSMILE_CREATE_PAYMENT_PATH: ${PAGSMILE_CREATE_PAYMENT_PATH:-/api/v1/payments}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q '\"UP\"' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - cafe-aurora
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+    container_name: cafe-aurora-web
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    networks:
+      - cafe-aurora
+
+volumes:
+  postgres_data:
+
+networks:
+  cafe-aurora:
+    driver: bridge
