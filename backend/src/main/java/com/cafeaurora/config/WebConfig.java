@@ -13,7 +13,7 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final List<String> allowedOrigins;
 
-    public WebConfig(@Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000}") String origins) {
+    public WebConfig(@Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://cafe-aurora-*.vercel.app}") String origins) {
         this.allowedOrigins = Arrays.stream(origins.split(","))
                 .map(String::trim)
                 .filter(origin -> !origin.isBlank())
@@ -23,7 +23,9 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOrigins(allowedOrigins.toArray(String[]::new))
+                // Aceita origens exatas e padrões (ex.: https://cafe-aurora-*.vercel.app),
+                // cobrindo aliases de produção e previews da Vercel sem liberar domínios arbitrários.
+                .allowedOriginPatterns(allowedOrigins.toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .exposedHeaders("Location", RequestIdFilter.HEADER)
