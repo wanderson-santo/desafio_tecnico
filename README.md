@@ -2,6 +2,8 @@
 
 Aplicação web full stack desenvolvida para o desafio técnico de Estágio Full Stack. O **Café Aurora** é uma loja fictícia de cafés especiais com catálogo, carrinho, checkout validado, pagamento via **Pix**, acompanhamento de transações em tempo real e **autenticação administrativa com JWT** para o histórico e a simulação de pagamentos.
 
+**Deploy em produção:** https://cafe-aurora-rho.vercel.app — front-end React, API Spring Boot e PostgreSQL (Neon) publicados na Vercel com fluxo Pix ativo no staging do Juntos Se Faz.
+
 **Objetivo:** entregar um fluxo completo ponta a ponta — catálogo → pedido → cobrança Pix → confirmação via webhook (ou simulação sandbox) → histórico de transações — com arquitetura em camadas bem separada, validação estrita, documentação OpenAPI, testes automatizados, logs estruturados, Docker Compose e nenhuma credencial secreta exposta no front-end.
 
 ---
@@ -12,6 +14,7 @@ Aplicação web full stack desenvolvida para o desafio técnico de Estágio Full
 - [Stack tecnológica](#stack-tecnológica)
 - [Arquitetura](#arquitetura)
 - [Como rodar o projeto](#como-rodar-o-projeto)
+- [Deploy em produção](#deploy-em-produção)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Gateway de pagamento e fluxo Pix](#gateway-de-pagamento-e-fluxo-pix)
 - [API REST e Swagger](#api-rest-e-swagger)
@@ -56,7 +59,7 @@ Aplicação web full stack desenvolvida para o desafio técnico de Estágio Full
 | Back-end | Java 21, Spring Boot 3.5.16, Spring Web, Spring Security + OAuth2 Resource Server (JWT HS256), Spring Data JPA, Hibernate 6, Flyway, PostgreSQL 16, Bean Validation, Springdoc OpenAPI (Swagger UI), Logback + Logstash Encoder |
 | Front-end | React 19, TypeScript, Vite 8, Tailwind CSS 3, React Router 7, TanStack Query 5, React Hook Form, Zod, `qrcode.react`, Lucide Icons |
 | Testes | JUnit 5, Mockito, Spring Boot Test + MockMvc + H2 (backend); Vitest, Testing Library, jsdom (frontend) |
-| Infra | Docker multi-stage, Docker Compose (PostgreSQL + API + Nginx servindo o SPA e fazendo proxy de `/api`) |
+| Infra | Docker multi-stage, Docker Compose (PostgreSQL + API + Nginx servindo o SPA e fazendo proxy de `/api`); em produção, Vercel Services (Container Runtime) + Neon PostgreSQL via Marketplace |
 
 ---
 
@@ -66,6 +69,8 @@ Monorepo com responsabilidades separadas:
 
 ```text
 desafio_tecnico/
+├── vercel.json                 # Vercel Services: containers frontend + backend e rewrites /api, /actuator
+├── .vercelignore               # não envia segredos/artefatos locais no upload do deploy
 ├── docker-compose.yml          # PostgreSQL + backend + frontend
 ├── .env.example                # variáveis do Compose (copiar para .env)
 ├── backend/
@@ -90,7 +95,7 @@ desafio_tecnico/
 │       └── test/               # testes unitários + integração MockMvc
 └── frontend/
     ├── Dockerfile              # build Node + runtime Nginx
-    ├── nginx.conf              # SPA fallback + proxy /api -> backend:8080
+    ├── nginx.conf              # SPA fallback + proxy /api -> backend:8080 (resolução dinâmica via DNS do Docker)
     ├── .env.example
     ├── src/
     │   ├── components/         # Layout, CartDrawer, ProductCard, StatusBadge, States, ProtectedRoute
@@ -188,7 +193,7 @@ Para derrubar e limpar volumes:
 docker compose down -v
 ```
 
-> O `docker-compose.yml` foi validado com `docker compose config`. O build das imagens não pôde ser executado no ambiente de desenvolvimento usado neste desafio porque o daemon Docker não estava ativo; back-end e front-end foram validados separadamente (testes, build de produção e execução real contra PostgreSQL 17 local — ver [Transparência sobre uso de IA](#transparência-sobre-uso-de-ia)).
+> O `docker-compose.yml` foi validado com `docker compose config`. A subida completa via Compose não pôde ser executada neste ambiente porque o daemon Docker não estava ativo; back-end e front-end foram validados separadamente (testes, build de produção, execução real contra PostgreSQL 17 local) e os dois Dockerfiles foram construídos e executados com sucesso na Vercel Container Runtime durante o deploy de produção (ver [Transparência sobre uso de IA](#transparência-sobre-uso-de-ia)).
 
 ### Opção 2 — Rodando localmente (sem Docker)
 
@@ -230,6 +235,38 @@ npm run dev
 ```
 
 Em desenvolvimento o Vite faz proxy de `/api` para `http://localhost:8080` (configurável por `VITE_PROXY_TARGET` em `vite.config.ts`). O build de produção é gerado com `npm run build` e servido com `npm run preview`.
+
+---
+
+## Deploy em produção
+
+| Recurso | URL |
+| --- | --- |
+| Aplicação (front-end) | https://cafe-aurora-rho.vercel.app |
+| Login administrativo | https://cafe-aurora-rho.vercel.app/login |
+| API REST | https://cafe-aurora-rho.vercel.app/api |
+| Swagger UI | https://cafe-aurora-rho.vercel.app/api/docs |
+| OpenAPI JSON | https://cafe-aurora-rho.vercel.app/api/docs-json |
+| Health check | https://cafe-aurora-rho.vercel.app/actuator/health |
+
+**Topologia:** um único projeto Vercel (`cafe-aurora`) com **Services + Container Runtime**:
+
+- `frontend` — imagem Nginx com o build Vite/React (`frontend/Dockerfile`), serve o SPA e faz fallback das rotas React.
+- `backend` — imagem Java 21 com o JAR Spring Boot (`backend/Dockerfile`), escuta em `:8080` e aplica as migrações Flyway no startup.
+- `Neon PostgreSQL` — banco gratuito provisionado pelo Marketplace da Vercel e conectado ao projeto.
+- `vercel.json` — declara os dois serviços e os rewrites `/api/*` e `/actuator/*` para o serviço `backend`; o restante cai no `frontend`. Assim o navegador fala com uma única origem (sem CORS no fluxo normal) e o Nginx do front-end não precisa resolver `backend` na Vercel; o proxy dinâmico via DNS do Docker continua valendo para o Compose local.
+
+**Variáveis de produção configuradas na Vercel (Production):** `SPRING_DATASOURCE_URL` (JDBC do Neon com `sslmode=require`), `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` (Sensitive), `SPRING_DATASOURCE_HIKARI_*` (pool reduzido para caber no plano gratuito), `SERVER_PORT=8080`, `PORT=8080`, `APP_CORS_ALLOWED_ORIGINS=https://cafe-aurora-rho.vercel.app,...`, `AUTH_ADMIN_USERNAME`, `AUTH_ADMIN_PASSWORD` (Sensitive), `AUTH_JWT_SECRET` (Sensitive, gerado aleatoriamente com 48 bytes), `AUTH_TOKEN_TTL_MINUTES`, `PAYMENT_GATEWAY_MODE=juntossefaz`, `PAYMENT_WEBHOOK_SECRET` (Sensitive, gerado aleatoriamente), `JUNTOSSEFAZ_*` (com `JUNTOSSEFAZ_TOKEN` Sensitive, nunca versionado) e `VITE_API_URL=/api`. Nenhum valor secreto está no repositório.
+
+**Credenciais administrativas da demonstração:** `admin` / `cafeaurora-admin` (mesmo default de desenvolvimento; o JWT é assinado com segredo aleatório exclusivo da produção).
+
+**Observações da Vercel Container Runtime:** a primeira requisição após um período ocioso pode levar ~10–20 s (cold start do container Spring Boot + JVM); as requisições seguintes levam menos de 1 s. O compute gratuito do Neon pode suspender quando ocioso e retoma automaticamente na primeira conexão.
+
+**Redeploy:**
+
+```bash
+npx vercel --prod
+```
 
 ---
 
@@ -297,7 +334,7 @@ A integração principal usa a API de **staging do Juntos Se Faz** (`https://www
 
 > A rota de simulação é administrativa: exige JWT com perfil `ADMIN` (obtido em `POST /api/auth/login`). No front-end, os botões só aparecem para o administrador autenticado.
 
-> **Validação contra o staging real:** o adaptador também foi exercitado contra o staging oficial com o token pessoal configurado apenas no `.env` local (nunca versionado): `POST /payments` retornou `201` com `environment: staging` e `pix_code` fictício, e o fluxo de aplicação criou pedido, cobrança e transação `PENDING` (`provider: juntossefaz`); a simulação administrativa acionou a ação no staging e atualizou o pagamento para `PAID`. Os testes automatizados continuam usando um servidor HTTP local que replica o contrato, sem depender de rede ou do token.
+> **Validação contra o staging real:** o adaptador também foi exercitado contra o staging oficial com o token pessoal configurado apenas em variáveis de ambiente (`.env` local e variável Sensitive na Vercel, nunca versionado): `POST /payments` retornou `201` com `environment: staging` e `pix_code` fictício, e o fluxo de aplicação criou pedido, cobrança e transação `PENDING` (`provider: juntossefaz`); a simulação administrativa acionou a ação no staging e atualizou o pagamento para `PAID`. Isso foi validado tanto localmente quanto no deploy de produção (`https://cafe-aurora-rho.vercel.app`), com pedido → cobrança → login admin → simulação `PAID` → transação e pedido `PAID`. Os testes automatizados continuam usando um servidor HTTP local que replica o contrato, sem depender de rede ou do token.
 >
 > **Custo da credencial (comunicação exigida pelo edital):** a obtenção da credencial de API do Juntos Se Faz teve custo de **R$ 9,90**, arcado pelo candidato. Conforme o enunciado, essa cobrança é informada no momento do envio do teste e o valor deve ser reembolsado integralmente pela organização. O uso do staging em si é simulado/stateless e não gerou cobranças por transação.
 
@@ -330,7 +367,10 @@ curl -X POST http://localhost:8080/api/payments/webhook \
 ## API REST e Swagger
 
 **Swagger UI local:** http://localhost:8080/api/docs (redireciona para `/api/swagger-ui/index.html`)  
-**OpenAPI JSON:** http://localhost:8080/api/docs-json
+**Swagger UI em produção:** https://cafe-aurora-rho.vercel.app/api/docs  
+**OpenAPI JSON:** http://localhost:8080/api/docs-json (ou `https://cafe-aurora-rho.vercel.app/api/docs-json`)
+
+O servidor do OpenAPI é relativo à origem (`/`), então o **Try it out** funciona tanto em `localhost:8080` quanto na URL pública da Vercel.
 
 A documentação descreve todos os endpoints, parâmetros, schemas com exemplos, respostas de sucesso e erros (`ProblemDetail`).
 
@@ -472,12 +512,13 @@ Conforme requisito do edital, esta seção detalha o uso de IA no desenvolviment
 - **Ferramentas utilizadas:** agente de código OpenCode com modelo de linguagem (DeepSeek V4.1 Flash) durante toda a estruturação do repositório, geração de boilerplate, implementação inicial, criação de testes e redação desta documentação. O escopo, a stack (Java + Spring Boot no back-end, React no front-end) e a escolha do domínio foram definidos em conjunto com o autor do repositório antes do início do código.
 - **O que foi gerado com apoio de IA:** estrutura do monorepo, entidades/migrações Flyway, controllers/services/repositories, camada de gateway simulada e adaptador Juntos Se Faz (substituindo o esqueleto inicial de Pagsmile), configuração de OpenAPI e logs, componentes React/Tailwind, testes automatizados e README.
 - **Como o código foi revisado e validado manualmente:**
-  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 26 commits incrementais.
+  - Cada etapa foi compilada e commitada separadamente com Conventional Commits (`chore`, `feat`, `fix`, `docs`, `test`), no total de 30 commits incrementais.
   - **Back-end:** `./mvnw test` executado com sucesso — **46 testes** (unitários + integração), incluindo o adaptador Juntos Se Faz, o fluxo completo em modo `juntossefaz` com servidor HTTP local e os testes de autenticação/autorização JWT (`AuthFlowTest`). Adicionalmente, a API foi empacotada e executada de verdade contra um **PostgreSQL 17** local com Flyway aplicando as migrações e Hibernate com `ddl-auto=validate`; o fluxo completo foi exercitado via HTTP (catálogo com filtros, criação de pedido, cobrança Pix, simulação `PAID`, histórico, webhook assinado com HMAC e reenvio idempotente, respostas `404`/`422`, OpenAPI JSON e Swagger UI). A migração de gateway não alterou schema nem migrações.
   - **Bug encontrado e corrigido nessa validação real:** a query de busca de produtos usava parâmetro opcional nulo que o PostgreSQL tipava como `bytea` (`lower(bytea)` não existe). A query foi ajustada com `cast(... as string)` no JPQL (commit `fix(backend)`).
   - **Front-end:** `npm test` (**23 testes**), `npm run build` (TypeScript + Vite) e `npm run lint` (oxlint, apenas avisos não bloqueantes de Fast Refresh em contexts) executados com sucesso.
-  - **Docker:** `docker compose config` validou a sintaxe e a interpolação do arquivo; a construção das imagens e a subida completa dos três containers **não foram executadas neste ambiente** porque o daemon Docker não estava disponível/ativo. Os Dockerfiles seguem build multi-stage padrão e os healthchecks usam `wget`/Actuator.
-  - **Juntos Se Faz (staging):** o adaptador foi implementado conforme a documentação oficial de staging e validado com testes automatizados usando um servidor HTTP local que replica o contrato (`POST /payments` e ações `approve`/`decline`/`cancel`). Também foi validado ao vivo contra o staging real com o token pessoal configurado apenas no `.env` local (nunca versionado): criação de cobrança retornou `201` e a simulação administrativa refletiu `PAID` no pedido. O modo `simulated` permanece como padrão sem credenciais.
+  - **Docker:** `docker compose config` validou a sintaxe e a interpolação do arquivo; a subida completa dos três containers via Compose **não foi executada localmente** porque o daemon Docker não estava disponível/ativo. Em compensação, os dois Dockerfiles (back-end Java e front-end Nginx) foram construídos e executados com sucesso na **Vercel Container Runtime** durante o deploy real, incluindo o healthcheck do backend (`/actuator/health`) e o build multi-stage do front-end.
+  - **Deploy em produção (Vercel + Neon):** projeto criado e vinculado via CLI autenticada, PostgreSQL Neon gratuito provisionado pelo Marketplace, variáveis de produção cadastradas (segredos armazenados como *Sensitive*) e rewrite de SPA/API em `vercel.json`. No primeiro deploy o container do front-end falhou ao iniciar porque o Nginx tentava resolver o upstream `backend` em tempo de inicialização (nome que só existe no Docker Compose); o erro foi diagnosticado pelos logs do runtime e corrigido com resolução dinâmica via `resolver`/variável. Após a correção, o fluxo completo foi validado por HTTPS em produção: SPA e rotas profundas (`/login`, `/transacoes`), catálogo, criação de pedido (`201`), cobrança Pix real no staging Juntos Se Faz (`201`), login JWT (`200`), histórico protegido (`401` sem token / `200` com token), simulação `PAID` (`200`), transação e pedido `PAID`, health check e OpenAPI.
+  - **Juntos Se Faz (staging):** o adaptador foi implementado conforme a documentação oficial de staging e validado com testes automatizados usando um servidor HTTP local que replica o contrato (`POST /payments` e ações `approve`/`decline`/`cancel`). Também foi validado ao vivo contra o staging real com o token pessoal configurado apenas em variáveis de ambiente (nunca versionado), localmente e em produção: criação de cobrança retornou `201` e a simulação administrativa refletiu `PAID` no pedido. O modo `simulated` permanece como padrão sem credenciais.
 - **Responsabilidade:** o uso de IA foi tratado como apoio de produtividade; o autor do repositório é responsável por revisar, ajustar e validar o código antes de submeter o desafio.
 
 ---
@@ -512,5 +553,9 @@ O histórico foi construído de forma incremental e atômica, com Conventional C
 24. `feat(backend): add JWT admin authentication and protect admin endpoints`
 25. `feat(frontend): add admin login flow and protect transaction history`
 26. `chore: configure auth env vars and document admin authentication`
+27. `chore(deploy): add Vercel Services container configuration`
+28. `fix(deploy): resolve backend host dynamically in frontend nginx`
+29. `fix(backend): use relative server URL in OpenAPI spec`
+30. `docs: document Vercel production deployment`
 
 > A página de histórico de transações (`/transacoes`) foi entregue junto do commit da tela de pagamento por compartilhar o mesmo fluxo de polling/status.
