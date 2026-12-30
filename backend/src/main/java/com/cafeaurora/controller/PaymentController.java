@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -92,10 +93,16 @@ public class PaymentController {
     }
 
     @Operation(summary = "Lista transações com filtro por status e paginação",
-            description = "Retorna o histórico de transações ordenado da mais recente para a mais antiga.")
+            description = "Retorna o histórico de transações ordenado da mais recente para a mais antiga. "
+                    + "Requer perfil ADMIN (Authorization: Bearer <token>).")
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Página de transações"),
             @ApiResponse(responseCode = "400", description = "Parâmetros inválidos (ex.: status desconhecido)",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido ou expirado",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "403", description = "Token sem permissão de administrador",
                     content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
             @ApiResponse(responseCode = "500", description = "Erro interno inesperado",
                     content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
@@ -155,10 +162,16 @@ public class PaymentController {
             summary = "Simula a conclusão de um pagamento (modo sandbox/staging)",
             description = "Disponível com PAYMENT_GATEWAY_MODE=simulated ou juntossefaz. No modo simulated gera um "
                     + "evento local idempotente; no modo juntossefaz aciona o endpoint de ação da gateway "
-                    + "(approve, decline ou cancel) e aplica a transição via WebhookService."
+                    + "(approve, decline ou cancel) e aplica a transição via WebhookService. "
+                    + "Requer perfil ADMIN (Authorization: Bearer <token>)."
     )
+    @SecurityRequirement(name = "bearerAuth")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Pagamento simulado e status atualizado"),
+            @ApiResponse(responseCode = "401", description = "Token ausente, inválido ou expirado",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
+            @ApiResponse(responseCode = "403", description = "Token sem permissão de administrador",
+                    content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
             @ApiResponse(responseCode = "404", description = "Transação não encontrada",
                     content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
             @ApiResponse(responseCode = "422", description = "Simulação indisponível, resultado inválido ou pagamento já finalizado",

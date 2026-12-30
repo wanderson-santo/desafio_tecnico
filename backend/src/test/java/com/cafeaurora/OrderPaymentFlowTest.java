@@ -53,9 +53,11 @@ class OrderPaymentFlowTest {
     private WebhookEventRepository webhookEventRepository;
 
     private Long auroraId;
+    private String adminBearer;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        adminBearer = loginAsAdmin();
         webhookEventRepository.deleteAll();
         paymentTransactionRepository.deleteAll();
         orderRepository.deleteAll();
@@ -79,6 +81,18 @@ class OrderPaymentFlowTest {
                         2)
         ));
         auroraId = products.stream().filter(p -> p.getSlug().equals("aurora-nascente")).findFirst().orElseThrow().getId();
+    }
+
+    private String loginAsAdmin() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"test-admin-password"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        return "Bearer " + json.get("accessToken").asText();
     }
 
     private ResultActionsWrapper createOrder(long productId, int quantity) throws Exception {
@@ -226,7 +240,7 @@ class OrderPaymentFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PENDING"));
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", paymentId)
+        mockMvc.perform(post("/api/payments/{id}/simulate", paymentId).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"PAID\"}"))
                 .andExpect(status().isOk())
@@ -246,7 +260,7 @@ class OrderPaymentFlowTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ORDER_ALREADY_PAID"));
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", paymentId)
+        mockMvc.perform(post("/api/payments/{id}/simulate", paymentId).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"FAILED\"}"))
                 .andExpect(status().isUnprocessableEntity())
@@ -285,18 +299,18 @@ class OrderPaymentFlowTest {
                 .andExpect(jsonPath("$.duplicate").value(true))
                 .andExpect(jsonPath("$.transactionId").value(paymentId));
 
-        mockMvc.perform(get("/api/payments").param("status", "PAID"))
+        mockMvc.perform(get("/api/payments").header("Authorization", adminBearer).param("status", "PAID"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(paymentId))
                 .andExpect(jsonPath("$.content[0].customerName").value("Maria Silva"))
                 .andExpect(jsonPath("$.content[0].orderStatus").value("PAID"));
 
-        mockMvc.perform(get("/api/payments").param("status", "FAILED"))
+        mockMvc.perform(get("/api/payments").header("Authorization", adminBearer).param("status", "FAILED"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
 
-        mockMvc.perform(get("/api/payments").param("status", "INVALIDO"))
+        mockMvc.perform(get("/api/payments").header("Authorization", adminBearer).param("status", "INVALIDO"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
     }
@@ -335,7 +349,7 @@ class OrderPaymentFlowTest {
         JsonNode firstPayment = initiatePayment(orderId);
         String firstPaymentId = firstPayment.get("id").asText();
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", firstPaymentId)
+        mockMvc.perform(post("/api/payments/{id}/simulate", firstPaymentId).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"FAILED\"}"))
                 .andExpect(status().isOk())
@@ -346,7 +360,7 @@ class OrderPaymentFlowTest {
         assertThat(secondPayment.get("id").asText()).isNotEqualTo(firstPaymentId);
         assertThat(secondPayment.get("status").asText()).isEqualTo("PENDING");
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", secondPayment.get("id").asText())
+        mockMvc.perform(post("/api/payments/{id}/simulate", secondPayment.get("id").asText()).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"CANCELED\"}"))
                 .andExpect(status().isOk())
@@ -357,7 +371,7 @@ class OrderPaymentFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELED"));
 
-        mockMvc.perform(get("/api/payments").param("size", "1").param("page", "0"))
+        mockMvc.perform(get("/api/payments").header("Authorization", adminBearer).param("size", "1").param("page", "0"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.totalElements").value(2))

@@ -61,6 +61,7 @@ class JuntosSeFazFlowTest {
     private WebhookEventRepository webhookEventRepository;
 
     private Long productId;
+    private String adminBearer;
 
     @DynamicPropertySource
     static void juntosSeFazProperties(DynamicPropertyRegistry registry) {
@@ -128,7 +129,8 @@ class JuntosSeFazFlowTest {
     }
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        adminBearer = loginAsAdmin();
         webhookEventRepository.deleteAll();
         paymentTransactionRepository.deleteAll();
         orderRepository.deleteAll();
@@ -143,6 +145,18 @@ class JuntosSeFazFlowTest {
                 "Yirgacheffe, Etiópia", "Claro", "Jasmim e bergamota",
                 new BigDecimal("54.90"), "https://images.unsplash.com/photo-1447933601403-0c6688de566e",
                 10)).getId();
+    }
+
+    private String loginAsAdmin() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"test-admin-password"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        return "Bearer " + json.get("accessToken").asText();
     }
 
     private String createOrder() throws Exception {
@@ -181,7 +195,7 @@ class JuntosSeFazFlowTest {
         assertThat(RECEIVED_PATHS).containsExactly("/gateway/api/v1/payments");
         assertThat(RECEIVED_AUTH).containsExactly("Bearer " + TOKEN);
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", paymentId)
+        mockMvc.perform(post("/api/payments/{id}/simulate", paymentId).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"PAID\"}"))
                 .andExpect(status().isOk())
@@ -202,7 +216,7 @@ class JuntosSeFazFlowTest {
                 .andReturn();
         String failedPaymentId = objectMapper.readTree(failedPayment.getResponse().getContentAsString()).get("id").asText();
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", failedPaymentId)
+        mockMvc.perform(post("/api/payments/{id}/simulate", failedPaymentId).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"FAILED\"}"))
                 .andExpect(status().isOk())
@@ -215,7 +229,7 @@ class JuntosSeFazFlowTest {
                 .andReturn();
         String canceledPaymentId = objectMapper.readTree(canceledPayment.getResponse().getContentAsString()).get("id").asText();
 
-        mockMvc.perform(post("/api/payments/{id}/simulate", canceledPaymentId)
+        mockMvc.perform(post("/api/payments/{id}/simulate", canceledPaymentId).header("Authorization", adminBearer)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"CANCELED\"}"))
                 .andExpect(status().isOk())

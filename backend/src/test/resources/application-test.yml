@@ -11,6 +11,11 @@ spring:
     enabled: false
 
 app:
+  auth:
+    admin-username: admin
+    admin-password: test-admin-password
+    jwt-secret: test-jwt-secret-with-at-least-32-bytes-long
+    token-ttl-minutes: 30
   payment:
     gateway: simulated
     webhook-secret: test-webhook-secret
