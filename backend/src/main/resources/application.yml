@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: cafe-aurora-api
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/cafeaurora}
+    username: ${SPRING_DATASOURCE_USERNAME:cafeaurora}
+    password: ${SPRING_DATASOURCE_PASSWORD:cafeaurora_dev_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /api/docs
+  api-docs:
+    path: /api/docs-json
+
+app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  payment:
+    gateway: ${PAYMENT_GATEWAY_MODE:simulated}
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-webhook-secret-change-me}
+    pagsmile:
+      base-url: ${PAGSMILE_BASE_URL:https://sandbox-api.pagsmile.com}
+      app-id: ${PAGSMILE_APP_ID:}
+      api-key: ${PAGSMILE_API_KEY:}
+      secret-key: ${PAGSMILE_SECRET_KEY:}
+      create-payment-path: ${PAGSMILE_CREATE_PAYMENT_PATH:/api/v1/payments}
