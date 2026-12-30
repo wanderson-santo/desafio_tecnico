@@ -1,0 +1,23 @@
+# Nunca enviar segredos/ambiente local para a Vercel
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+!.env.example
+!**/.env.example
+
+# Artefatos de build e dependências (reconstruídos nos containers)
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+coverage/
+*.log
+*.pid
+
+# Arquivos locais
+.git/
+.vercel/
+gemini-code-*.md

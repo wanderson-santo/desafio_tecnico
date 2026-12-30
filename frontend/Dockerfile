@@ -12,10 +12,13 @@ RUN npm run build
 
 # ---- Runtime stage ----
 FROM nginx:1.27-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Em Docker Compose o Nginx escuta na porta 80; na Vercel (Container Runtime) o
+# projeto define PORT=8080 para casar com a porta roteada pelos serviços.
+ENV PORT=80
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=5 \
-  CMD wget -qO- http://localhost/ >/dev/null || exit 1
+  CMD wget -qO- "http://localhost:${PORT}/" >/dev/null || exit 1
