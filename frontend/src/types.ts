@@ -87,6 +87,23 @@ export interface PageResponse<T> {
   last: boolean
 }
 
+export interface LoginPayload {
+  username: string
+  password: string
+}
+
+export interface LoginResponse {
+  accessToken: string
+  tokenType: string
+  expiresIn: number
+  username: string
+}
+
+export interface AuthUser {
+  username: string
+  roles: string[]
+}
+
 export interface ProblemDetail {
   type?: string
   title?: string

@@ -12,12 +12,14 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  LogIn,
   RefreshCw,
   ReceiptText,
   RotateCcw,
   ShieldCheck,
   XCircle,
 } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { api, ApiError } from '../lib/api'
 import { formatCurrency, formatDateTime } from '../lib/format'
 import type { Payment } from '../types'
@@ -90,6 +92,7 @@ export function PaymentPage() {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState<string | null>(null)
   const [activeOutcome, setActiveOutcome] = useState<SimulationOutcome | null>(null)
+  const { isAuthenticated } = useAuth()
 
   const paymentQuery = useQuery({
     queryKey: ['payment', paymentId],
@@ -314,11 +317,13 @@ export function PaymentPage() {
                     <ShieldCheck className="h-4 w-4 text-caramel-600" aria-hidden="true" />
                     Ambiente sandbox — simular retorno da gateway
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-espresso-700">
-                    Nenhuma cobrança real será feita. Escolha um resultado para simular o webhook de pagamento e
-                    observar a mudança de estado em tempo real.
-                  </p>
-                  <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                  {isAuthenticated ? (
+                    <>
+                      <p className="mt-1 text-xs leading-relaxed text-espresso-700">
+                        Nenhuma cobrança real será feita. Escolha um resultado para simular o webhook de pagamento e
+                        observar a mudança de estado em tempo real.
+                      </p>
+                      <div className="mt-4 grid gap-2 sm:grid-cols-3">
                     <button
                       type="button"
                       className="btn-primary bg-emerald-700 px-4 py-2.5 text-xs hover:bg-emerald-800"
@@ -359,10 +364,27 @@ export function PaymentPage() {
                       Simular cancelamento
                     </button>
                   </div>
-                  {simulateMutation.isError && (
-                    <p className="field-error" role="alert">
-                      {simulateMutation.error.message}
-                    </p>
+                      {simulateMutation.isError && (
+                        <p className="field-error" role="alert">
+                          {simulateMutation.error.message}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-xs leading-relaxed text-espresso-700">
+                        A simulação do retorno da gateway é uma ação administrativa. Entre com o usuário
+                        administrador para aprovar, recusar ou cancelar este pagamento.
+                      </p>
+                      <Link
+                        to="/login"
+                        state={{ from: `/pagamento/${payment.id}` }}
+                        className="btn-secondary mt-4 px-4 py-2.5 text-xs"
+                      >
+                        <LogIn className="h-4 w-4" aria-hidden="true" />
+                        Entrar como administrador
+                      </Link>
+                    </>
                   )}
                 </div>
               )}

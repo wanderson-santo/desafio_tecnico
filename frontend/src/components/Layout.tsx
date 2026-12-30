@@ -1,10 +1,18 @@
-import { Link, NavLink, Outlet } from 'react-router-dom'
-import { Coffee, ReceiptText, ShoppingBag } from 'lucide-react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Coffee, LogIn, LogOut, ReceiptText, ShoppingBag, UserRound } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { useCart } from '../context/CartContext'
 import { CartDrawer } from './CartDrawer'
 
 export function Layout() {
   const { totalItems, openCart } = useCart()
+  const { user, isAuthenticated, logout } = useAuth()
+  const navigate = useNavigate()
+
+  function handleLogout() {
+    logout()
+    navigate('/')
+  }
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `rounded-full px-4 py-2 text-sm font-semibold transition ${
@@ -45,6 +53,35 @@ export function Layout() {
                 <span className="sm:hidden">Histórico</span>
               </span>
             </NavLink>
+
+            {isAuthenticated ? (
+              <div className="flex items-center gap-1 rounded-full border border-espresso-900/15 bg-white pl-1 pr-1 sm:gap-2">
+                <span className="hidden items-center gap-1.5 pl-2 text-xs font-semibold text-espresso-700 md:flex">
+                  <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+                  {user?.username}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold text-espresso-700 transition hover:bg-cream-100 hover:text-espresso-900"
+                  aria-label="Sair da área administrativa"
+                  title="Sair"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Sair</span>
+                </button>
+              </div>
+            ) : (
+              <NavLink
+                to="/login"
+                className="flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold text-espresso-700 transition hover:bg-cream-100 hover:text-espresso-900"
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Admin</span>
+                <span className="sr-only sm:hidden">Entrar como administrador</span>
+              </NavLink>
+            )}
+
             <button
               type="button"
               className="relative ml-1 flex h-10 w-10 items-center justify-center rounded-full bg-espresso-900 text-cream-50 transition hover:bg-espresso-800"

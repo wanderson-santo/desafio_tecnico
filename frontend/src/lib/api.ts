@@ -1,5 +1,9 @@
+import { getAuthToken } from './authToken'
 import type {
+  AuthUser,
   CreateOrderPayload,
+  LoginPayload,
+  LoginResponse,
   Order,
   PageResponse,
   Payment,
@@ -25,15 +29,23 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+interface RequestOptions extends RequestInit {
+  /** Envia o token JWT da sessão administrativa no header Authorization. */
+  auth?: boolean
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { auth, ...fetchOptions } = options
+  const token = auth ? getAuthToken() : null
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers: {
         Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...options.headers,
+        ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...fetchOptions.headers,
       },
     })
   } catch {
@@ -97,19 +109,31 @@ export const api = {
     return request<Payment>(`/payments/${id}`)
   },
 
+  login(payload: LoginPayload) {
+    return request<LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+
+  me() {
+    return request<AuthUser>('/auth/me', { auth: true })
+  },
+
   listPayments(params: { status?: PaymentStatus; page?: number; size?: number } = {}) {
     const query = new URLSearchParams()
     if (params.status) query.set('status', params.status)
     if (params.page !== undefined) query.set('page', String(params.page))
     if (params.size !== undefined) query.set('size', String(params.size))
     const suffix = query.toString() ? `?${query.toString()}` : ''
-    return request<PageResponse<PaymentSummary>>(`/payments${suffix}`)
+    return request<PageResponse<PaymentSummary>>(`/payments${suffix}`, { auth: true })
   },
 
   simulatePayment(id: string, outcome: Exclude<PaymentStatus, 'PENDING'>) {
     return request<Payment>(`/payments/${id}/simulate`, {
       method: 'POST',
       body: JSON.stringify({ outcome }),
+      auth: true,
     })
   },
 }

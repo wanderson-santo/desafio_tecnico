@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from './api'
+import { clearAuthToken, setAuthToken } from './authToken'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -11,6 +12,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('api client', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    clearAuthToken()
   })
 
   it('builds product query params and returns parsed data', async () => {
@@ -75,5 +77,28 @@ describe('api client', () => {
     expect(url).toBe('/api/payments/pay-1/simulate')
     expect(options.method).toBe('POST')
     expect(options.body).toBe(JSON.stringify({ outcome: 'PAID' }))
+  })
+
+  it('sends the admin bearer token only on protected requests', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(
+          jsonResponse({ content: [], page: 0, size: 10, totalElements: 0, totalPages: 0, first: true, last: true }),
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    setAuthToken('jwt-token-123')
+
+    await api.listPayments()
+    await api.login({ username: 'admin', password: 'secret' })
+    await api.listProducts()
+
+    const [, protectedOptions] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [, loginOptions] = fetchMock.mock.calls[1] as [string, RequestInit]
+    const [, publicOptions] = fetchMock.mock.calls[2] as [string, RequestInit]
+    expect(protectedOptions.headers).toMatchObject({ Authorization: 'Bearer jwt-token-123' })
+    expect(loginOptions.headers).not.toHaveProperty('Authorization')
+    expect(publicOptions.headers).not.toHaveProperty('Authorization')
   })
 })

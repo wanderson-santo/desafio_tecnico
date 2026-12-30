@@ -20,3 +20,10 @@ export const checkoutSchema = z.object({
 })
 
 export type CheckoutFormValues = z.infer<typeof checkoutSchema>
+
+export const loginSchema = z.object({
+  username: z.string().trim().min(1, 'Informe o usuário').max(100, 'Usuário muito longo'),
+  password: z.string().min(1, 'Informe a senha').max(200, 'Senha muito longa'),
+})
+
+export type LoginFormValues = z.infer<typeof loginSchema>
