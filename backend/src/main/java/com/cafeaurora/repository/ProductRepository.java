@@ -13,11 +13,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Query("""
             select p from Product p
             where p.active = true
-              and (:search is null
-                   or lower(p.name) like lower(concat('%', :search, '%'))
-                   or lower(p.origin) like lower(concat('%', :search, '%'))
-                   or lower(p.notes) like lower(concat('%', :search, '%')))
-              and (:roast is null or lower(p.roast) = lower(:roast))
+              and (cast(:search as string) is null
+                   or lower(p.name) like lower(concat('%', cast(:search as string), '%'))
+                   or lower(p.origin) like lower(concat('%', cast(:search as string), '%'))
+                   or lower(p.notes) like lower(concat('%', cast(:search as string), '%')))
+              and (cast(:roast as string) is null
+                   or lower(p.roast) = lower(cast(:roast as string)))
             order by p.name asc
             """)
     List<Product> searchActive(@Param("search") String search, @Param("roast") String roast);
